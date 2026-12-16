@@ -84,8 +84,8 @@ function* assets(dir) {
     }
 }
 
-function index(dir, game) {
-    const files = [...assets(dir)], isos = files.filter(f => /\.iso$/i.test(f));
+function index(dir, game, iso) {
+    const files = iso ? [iso] : [...assets(dir)], isos = files.filter(f => /\.iso$/i.test(f));
     const wanted = game === 'frwl' ? /\.str$/i : game === 'rogueagent' ? /\.(xsh|csf|cpt)$/i : /\.(xbc|xbt|xsh|gal|cr[qp]|xfn|str)$/i;
     const entries = [];
     for (const file of isos.length ? isos : files) {
@@ -400,9 +400,9 @@ function png(t) {
         chunk('IDAT', deflateSync(rows, { level: 2 })), chunk('IEND', Buffer.alloc(0))]);
 }
 
-function collect({ game, dir, dump, stop }, progress = () => {}) {
+function collect({ game, dir, dump, stop, iso }, progress = () => {}) {
     check(['auf', 'eon', 'frwl', 'rogueagent'].includes(game), 'Invalid game');
-    const entries = index(path.join(dir, 'assets'), game);
+    const entries = index(path.join(dir, 'assets'), game, iso);
     check(entries.length, 'No texture archives found. Check the ISO in this game’s assets folder.');
     fs.mkdirSync(dump, { recursive: true });
     const seen = new Set(), existing = new Set(fs.readdirSync(dump).map(s => s.toLowerCase()));

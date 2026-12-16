@@ -207,8 +207,8 @@ try {
     New-Item -ItemType Directory -Path 'out\launcher\logs' -Force | Out-Null
     $electron = Join-Path $root 'launcher\electron'
 
-    Write-Host "`n  [2/5] Building the games' services..."
-    Run-Logged 'call launcher\electron\build_service.bat' $root 'out\launcher\logs\services.log' 'Building services' -ShowServiceProgress
+    Write-Host "`n  [2/5] Building the launcher service (skipped when up to date)..."
+    Run-Logged 'call launcher\electron\build_service.bat' $root 'out\launcher\logs\services.log' 'Building service' -ShowServiceProgress
     Write-Host "`n  [3/5] Getting the launcher's npm packages..."
     Run-Logged 'call npm install --no-audit --no-fund --loglevel=error' $electron 'out\launcher\logs\npm.log' 'Installing npm packages'
     Write-Host "`n  [4/5] Packing the source and making 007Remastered.exe..."

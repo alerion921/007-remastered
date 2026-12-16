@@ -36,21 +36,23 @@ if (PORTABLE) {
         app.setPath('userData', PORTABLE_DIR);
     } catch { PORTABLE = false; }
 }
-// Each game has its own service, source bundle and build directory.
-const SVC_DIR = (name, id) => app.isPackaged ? path.join(process.resourcesPath, name + EXE)
-                                             : path.resolve(__dirname, '../../out', id, 'service', name + EXE);
+// One service for every game; each game has its own metadata, source bundle and build directory.
+const SERVICE = app.isPackaged ? path.join(process.resourcesPath, 'LauncherService' + EXE)
+                                 : path.resolve(__dirname, '../../out/launcher/service', 'LauncherService' + EXE);
+const META_DIR = id => app.isPackaged ? path.join(process.resourcesPath, 'metadata', id)
+                                       : path.resolve(__dirname, '../../games', id, 'metadata');
 const GAMES = {
-    nightfire: { root: 'NightFire', service: SVC_DIR('NightFireLauncherService', 'nightfire'), exe: 'Nightfire', source: 'source',
+    nightfire: { root: 'NightFire', service: SERVICE, exe: 'Nightfire', source: 'source',
                  exes: ['Nightfire', 'NightfireDriving'], collect: true, short: 'NightFire', textures: 'pack' },
-    auf: { root: 'AgentUnderFire', service: SVC_DIR('AgentUnderFireLauncherService', 'auf'), exe: 'AgentUnderFire', source: 'source-auf',
+    auf: { root: 'AgentUnderFire', service: SERVICE, exe: 'AgentUnderFire', source: 'source-auf',
            exes: ['AgentUnderFire', 'AgentUnderFireBond', 'AgentUnderFireBondFre', 'AgentUnderFireBondGer', 'AgentUnderFireDriving'],
            collect: true, short: 'AgentUnderFire', textures: 'pack', needsDxc: true },
-    eon: { root: 'EoN', service: SVC_DIR('EoNLauncherService', 'eon'), exe: 'EoN', source: 'source-eon',
+    eon: { root: 'EoN', service: SERVICE, exe: 'EoN', source: 'source-eon',
            exes: ['EoN', 'EoNDriving'], collect: true, short: 'EoN', textures: 'export' },
     // TGP482's port.
-    frwl: { root: 'FRWL', service: SVC_DIR('FRWLLauncherService', 'frwl'), exe: '007FRWL', source: 'source-frwl',
+    frwl: { root: 'FRWL', service: SERVICE, exe: '007FRWL', source: 'source-frwl',
             exes: ['007FRWL'], collect: true, short: 'FRWL', textures: 'frwl' },
-    rogueagent: { root: 'RogueAgent', service: SVC_DIR('RogueAgentLauncherService', 'rogueagent'),
+    rogueagent: { root: 'RogueAgent', service: SERVICE,
                   exe: 'RogueAgent', exes: ['RogueAgent'], source: 'source-rogueagent', short: 'RogueAgent',
                   collect: true, collectFromDisc: true, textures: 'pack' },
 };
@@ -137,7 +139,7 @@ function startService(g) {
     }
     fs.mkdirSync(g.dir, { recursive: true });
     const bundles = bundlesDir(g);
-    const svc = g.svc = spawn(g.service, ['--games', LAUNCHER_DIR, '--root', g.dir],
+    const svc = g.svc = spawn(g.service, ['--game', META_DIR(g.id), '--games', LAUNCHER_DIR, '--root', g.dir],
                 { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
                   // the build tools (Clang, CMake, Ninja, Git, MSVC's and the Windows SDK's parts) one folder for every
                   // game: downloaded once, used by each (sdk/launcher core/builder.cpp ToolPath)
@@ -231,6 +233,11 @@ function createWindow() {
 }
 
 // ---- the game's settings: settings.toml and graphics.toml in play\, beside the exe
+// the player's disc image stays where it was chosen: the game is told its path instead of finding a copy in play/assets
+function isoEnv(g) {
+    const s = g.state && g.state.game;
+    return s && s.ok && s.iso && s.path ? { NF_GAME_ISO: s.path } : {};
+}
 function playDir(g = G()) { return (g.state && g.state.play_dir) || path.join(g.dir, 'play'); }
 
 function readToml(file) {
@@ -417,14 +424,14 @@ ipcMain.handle('textures:collect', async () => {
     }
     try {
         if (game === 'nightfire') {
-            const child = spawn(exe, [], { cwd: dir, env: { ...process.env, NF_COLLECT_TEXTURES: '1' }, windowsHide: false });
+            const child = spawn(exe, [], { cwd: dir, env: { ...process.env, ...isoEnv(g), NF_COLLECT_TEXTURES: '1' }, windowsHide: false });
             job.stop = () => { job.cancelled = true; child.kill(); };
             child.once('error', e => done(-1, e.message));
             child.once('exit', code => done(code));
         } else {
             const stop = new Int32Array(new SharedArrayBuffer(4));
             const folder = app.isPackaged ? path.join(process.resourcesPath, 'app.asar.unpacked') : __dirname;
-            const worker = new Worker(path.join(folder, 'collect.js'), { workerData: { game, dir, dump: t.dump, stop } });
+            const worker = new Worker(path.join(folder, 'collect.js'), { workerData: { game, dir, dump: t.dump, stop, iso: isoEnv(g).NF_GAME_ISO } });
             job.stop = () => { job.cancelled = true; Atomics.store(stop, 0, 1); };
             worker.on('message', ({ stats, result }) => {
                 if (result) job.result = result;
@@ -713,7 +720,7 @@ ipcMain.handle('game:join', (_, id, address, port) => {
     const dir = playDir(g), exe = path.join(dir, g.exe + EXE);
     if (!g.state || !g.state.built || !fs.existsSync(exe)) return { ok: false, message: 'Install the game first (Library).' };
     ensureShaderCompiler(g);
-    const env = { ...process.env };
+    const env = { ...process.env, ...isoEnv(g) };
     if (id === 'nightfire') env.NF_JOIN = `${address}:${port}`;
     else env.XBE_NETPLAY = `${address}:${port}`;
     try {

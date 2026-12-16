@@ -88,6 +88,11 @@ bool FindGame(GameFiles& game) {
             if (ext == L".iso" && e.is_regular_file(ec)) isos.push_back(e.path());
         }
     std::sort(isos.begin(), isos.end());
+#ifdef _WIN32
+    // the launcher names the player's own disc image (NF_GAME_ISO): it is read where it is, with no copy in assets
+    if (const wchar_t* chosen = _wgetenv(L"NF_GAME_ISO"); chosen && *chosen && fs::is_regular_file(chosen, ec))
+        isos.insert(isos.begin(), fs::path(chosen));
+#endif
 
     // the first copy with this xbe wins, the extracted files before any image; another release is kept to offer
     GameFiles other;

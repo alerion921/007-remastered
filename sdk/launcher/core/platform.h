@@ -31,6 +31,8 @@ public:
     virtual std::string ExeSuffix() const = 0;  // ".exe" on Windows
     virtual char PathSeparator() const = 0;     // between PATH entries
     virtual std::string GetEnv(const std::string& name) const = 0;
+    // sets a variable for this process and the programs it starts
+    virtual void SetEnv(const std::string& name, const std::string& value) = 0;
     // "windows" or "linux": toolchain.json's section, and what the build needs of the system
     virtual std::string Os() const = 0;
 };

@@ -267,44 +267,23 @@ bool Builder::SetGame(const GameCheck& copy, std::string& error) {
     std::error_code ec;
     fs::create_directories(PlayDir(), ec);
     fs::path assets = PlayDir() / "assets";
+    // an image already in play/assets (an older launcher's copy) is the player's choice as it stands
+    const bool in_assets = copy.iso && fs::equivalent(assets, copy.path.parent_path(), ec);
     // the last copy's link: a junction or an empty folder goes with remove; a folder holding the image we put there
     // is emptied of images first. Never a recursive remove: a junction's target is the player's own files.
-    if (fs::exists(fs::symlink_status(assets, ec)) && !fs::remove(assets, ec)) {
+    if (!in_assets && fs::exists(fs::symlink_status(assets, ec)) && !fs::remove(assets, ec)) {
         for (const auto& e : fs::directory_iterator(assets, ec))
             if (Lower(U8(e.path().extension())) == ".iso") fs::remove(e.path(), ec);
         fs::remove(assets, ec);
     }
-    if (fs::exists(fs::symlink_status(assets, ec))) {
+    if (!in_assets && fs::exists(fs::symlink_status(assets, ec))) {
         error = "Cannot replace " + U8(assets) + ": remove it by hand and choose the game again.";
         return false;
     }
     fs::path remembered = copy.path;
     if (copy.iso) {
+        // the image stays where the player chose it (the game is told its path, Launch); assets stays an empty folder
         fs::create_directories(assets, ec);
-        fs::path to = assets / copy.path.filename();
-        if (!platform_.LinkFile(to, copy.path)) {
-            // another drive: a copy, with its progress
-            Log("copying " + U8(copy.path) + " to " + U8(to));
-            std::ifstream in(copy.path, std::ios::binary);
-            std::ofstream out(to, std::ios::binary);
-            uint64_t total = fs::file_size(copy.path, ec), done = 0;
-            std::vector<char> buf(8 << 20);
-            while (in && out) {
-                in.read(buf.data(), std::streamsize(buf.size()));
-                out.write(buf.data(), in.gcount());
-                done += uint64_t(in.gcount());
-                Say("Copying the disc image", Megabytes(done) + " of " + Megabytes(total), total ? double(done) / double(total) : -1);
-                if (cancel) break;
-            }
-            if (!out || done != total) {
-                out.close();
-                fs::remove(to, ec);
-                error = cancel ? "cancelled" : "Could not copy the disc image (is the drive full?)";
-                return false;
-            }
-        }
-        // the launcher's own link/copy, not the player's original (iCloud may remove it): the launcher keeps the game
-        remembered = to;
     } else if (!platform_.LinkFolder(assets, copy.path, error)) {
         return false;
     }
@@ -1349,6 +1328,11 @@ bool Builder::UpdateAvailable(bool& available, std::string& error) {
 }
 
 bool Builder::Launch(std::string& error, const std::string& test) {
+    // the game reads the player's disc image where it is (NF_GAME_ISO), not a copy in play/assets
+    fs::path chosen = SavedGame();
+    std::error_code iso_ec;
+    const bool iso = !chosen.empty() && Lower(U8(chosen.extension())) == ".iso" && fs::is_regular_file(chosen, iso_ec);
+    platform_.SetEnv("NF_GAME_ISO", iso ? U8(chosen) : std::string());
     if (test.empty()) return platform_.Start(GameExe(), PlayDir(), error, {});
     if (game_.short_name != "NightFire" || platform_.Os() != "windows" || (test != "coop" && test != "lan")) {
         error = "Choose a NightFire local test on Windows.";

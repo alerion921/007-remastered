@@ -1,11 +1,10 @@
-// The launcher's work without a window, for a launcher drawn by another program (the game's Electron launcher): the
-// same Builder as the ImGui launcher (win/main.cpp), driven by JSON lines on stdin, its status and log as JSON lines on
+// The launcher's work without a window, for the Electron launcher: a Builder driven by JSON lines on stdin, its status and log as JSON lines on
 // stdout. One command a line: {"cmd": "state"}, {"cmd": "scan"}, {"cmd": "set_game", "path": ...}, {"cmd": "agree"},
 // {"cmd": "build"}, {"cmd": "cancel"}, {"cmd": "play"}, {"cmd": "local_test", "mode": "coop" or "lan"}, {"cmd": "remove_build"}, {"cmd": "music", "path": ...},
 // {"cmd": "check_update"}. Out: {"ev": "state", ...}, {"ev": "status", "step", "detail", "fraction"},
 // {"ev": "log", "line"}, {"ev": "done", "job", "ok", "message"}, {"ev": "error", "message"}.
-//   <short>LauncherService(.exe) --root <work folder> --games <folder whose .iso files are the player's game>
-// Windows and Linux alike (the Linux one: posix/platform_posix.cpp, the system's own compilers where they do)
+//   LauncherService(.exe) --game <games\<id>\metadata> --root <work folder> --games <folder whose .iso files are the player's game>
+// Windows only (win/platform_win.cpp)
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -180,7 +179,10 @@ struct Service {
     // the player's game: the copy chosen before while it is still there, else the first good .iso in games
     void Scan() {
         fs::path saved = builder->SavedGame();
-        if (!saved.empty()) {
+        // an older launcher's copy in play/assets is not the player's choice: their own image is looked for again
+        const bool old_copy = saved.parent_path().filename() == "assets" && saved.parent_path().parent_path().filename() == "play" &&
+                              Lower(U8(saved.extension())) == ".iso";
+        if (!saved.empty() && !old_copy) {
             GameCheck c = CheckGame(game, saved);
             if (c.ok) {
                 copy = c;
@@ -364,7 +366,20 @@ int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IOFBF, 1 << 16);
     Service s;
     std::string e;
-    if (!ParseGameConfig(kGameJson, s.game, e)) {
+    // one service for every game: the game's game.json and toolchain.json are read from its metadata folder
+    fs::path meta = Arg(argc, argv, ARG("--game"));
+    std::string gameJson, toolchainJson;
+    auto slurp = [](const fs::path& p, std::string& out) {
+        std::ifstream f(p, std::ios::binary);
+        if (!f) return false;
+        out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        return true;
+    };
+    if (meta.empty() || !slurp(meta / "game.json", gameJson) || !slurp(meta / "toolchain.json", toolchainJson)) {
+        Send({{"ev", "error"}, {"message", "--game must name a folder holding game.json and toolchain.json"}});
+        return 1;
+    }
+    if (!ParseGameConfig(gameJson, s.game, e)) {
         Send({{"ev", "error"}, {"message", e}});
         return 1;
     }
@@ -376,7 +391,7 @@ int main(int argc, char** argv) {
     std::error_code ec;
     fs::create_directories(s.root, ec);
     s.builder = std::make_unique<Builder>(s.game, s.root, *s.http, *s.platform);
-    s.builder->fallback_toolchain = kToolchainJson;
+    s.builder->fallback_toolchain = toolchainJson;
     s.builder->on_status = [](const Status& st) {
         Send({{"ev", "status"}, {"step", st.step}, {"detail", st.detail}, {"fraction", st.fraction}});
     };

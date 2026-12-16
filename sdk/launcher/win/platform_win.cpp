@@ -243,6 +243,9 @@ public:
     std::string ExeSuffix() const override { return ".exe"; }
     char PathSeparator() const override { return ';'; }
     std::string Os() const override { return "windows"; }
+    void SetEnv(const std::string& name, const std::string& value) override {
+        SetEnvironmentVariableW(Wide(name).c_str(), value.empty() ? nullptr : Wide(value).c_str());
+    }
     std::string GetEnv(const std::string& name) const override {
         std::wstring n = Wide(name);
         DWORD len = GetEnvironmentVariableW(n.c_str(), nullptr, 0);
