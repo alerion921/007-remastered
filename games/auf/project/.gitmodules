@@ -1,0 +1,4 @@
+[submodule "sdk"]
+	path = sdk
+	url = https://github.com/papand7/XboxXBERecomp.git
+	branch = agentunderfire

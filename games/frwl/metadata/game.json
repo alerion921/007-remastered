@@ -1,0 +1,13 @@
+{
+    "title": "007: From Russia with Love",
+    "short": "FRWL",
+    "exe": "007FRWL",
+    "xbe": "default.xbe",
+    "releases": {
+        "dfb8a4707a4864fcddd80d6e751bfa823da35ca2": "PAL (Europe)",
+        "293728918a3b33e59d28356edd5379619ff0bda6": "NTSC (USA)",
+        "8baa8581dec8b90fb7f8e0f27953267a421385fd": "NTSC (Asia)"
+    },
+    "repo": "https://github.com/TGP482/007FRWL-XBERecomp.git",
+    "branch": "main"
+}

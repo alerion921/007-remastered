@@ -1,0 +1,64 @@
+# build
+/out/
+/build/
+*.zip
+*.pdb
+*.exe
+*.obj
+*.o
+
+# recompiled code, derived from the game
+/generated/
+
+# user's own game files, wherever they are put
+/assets
+*.iso
+*.xbe
+
+# runtime files
+settings.toml
+/logs/
+/hdd/
+/CrashDumps/
+
+# editors
+.vs/
+.vscode/
+.idea/
+
+# Local temporary folder
+.local
+
+# electron-builder's temporary unpacked launchers
+launcher/electron/Tempnf-launcher/
+
+# harness frame captures (game imagery)
+/captures/
+
+# local AI instructions, kept off GitHub
+CLAUDE.md
+
+# this machine's work files
+/.local/
+/out-build-service.log
+/.preview/
+
+# the launchers' work folders beside them (NightFireLauncher.exe and the others): your installs, their copy of the
+# game, its downloaded tools, saves, settings and HD textures. Never part of the repository
+/NightFire/
+/AgentUnderFire/
+/EoN/
+/FRWL/
+/RogueAgent/
+
+# game data and what is made from it, wherever it ends up (HD texture packs, dumps, movies, saves)
+/mods/
+**/mods/textures/
+**/textures/dumps/
+*.dds
+*.tga
+*.bik
+*.xwb
+*.xbx
+graphics.toml
+settings*.toml

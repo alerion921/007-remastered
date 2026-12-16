@@ -1,0 +1,64 @@
+{
+  "name": "nightfire-launcher",
+  "productName": "007 Remastered",
+  "version": "1.6.6",
+  "description": "007 Remastered game library for NightFire, Agent Under Fire, Everything or Nothing, From Russia with Love and GoldenEye: Rogue Agent",
+  "main": "main.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "service": "cmd /c build_service.bat",
+    "bundles": "node source_bundles.js",
+    "dist": "node source_bundles.js && electron-builder --win portable"
+  },
+  "dependencies": {
+    "smol-toml": "^1.3.1"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "io.github.hk21x.nightfire.launcher",
+    "productName": "007 Remastered",
+    "directories": {
+      "output": "../../out/launcher/package"
+    },
+    "asarUnpack": ["collect.js"],
+    "files": [
+      "collect.js",
+      "main.js",
+      "vendored_sources.js",
+      "preload.js",
+      "master.js",
+      "ui/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "../icon.ico",
+      "target": ["portable"],
+      "extraResources": [
+        { "from": "../../out/nightfire/service/NightFireLauncherService.exe", "to": "NightFireLauncherService.exe" },
+        { "from": "../../out/auf/service/AgentUnderFireLauncherService.exe", "to": "AgentUnderFireLauncherService.exe" },
+        { "from": "../../out/eon/service/EoNLauncherService.exe", "to": "EoNLauncherService.exe" },
+        { "from": "../../out/frwl/service/FRWLLauncherService.exe", "to": "FRWLLauncherService.exe" },
+        { "from": "../../out/rogueagent/service/RogueAgentLauncherService.exe", "to": "RogueAgentLauncherService.exe" },
+        { "from": "../icon.ico", "to": "icon.ico" },
+        { "from": "../../out/nightfire/source-bundles", "to": "source" },
+        { "from": "../../out/auf/source-bundles", "to": "source-auf" },
+        { "from": "../../out/eon/source-bundles", "to": "source-eon" },
+        { "from": "../../out/frwl/source-bundles", "to": "source-frwl" },
+        { "from": "../../out/rogueagent/source-bundles", "to": "source-rogueagent" }
+      ]
+    },
+    "portable": {
+      "artifactName": "007Remastered.exe",
+      "unpackDirName": "007Remastered"
+    }
+  },
+  "author": {
+    "name": "007 Remastered"
+  },
+  "homepage": "https://github.com/alerion921/007-remastered-launcher"
+}

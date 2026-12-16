@@ -1,0 +1,38 @@
+{
+    "title": "007: Agent Under Fire",
+    "short": "AgentUnderFire",
+    "exe": "AgentUnderFire",
+    "exes": [
+        "AgentUnderFire",
+        "AgentUnderFireBond",
+        "AgentUnderFireBondFre",
+        "AgentUnderFireBondGer",
+        "AgentUnderFireDriving"
+    ],
+    "xbe": "default.xbe",
+    "xbes": [
+        "default.xbe",
+        "bond_eng.xbe",
+        "bond_fre.xbe",
+        "bond_ger.xbe",
+        "DRIVING.XBE"
+    ],
+    "releases": {
+        "3dbed4eb51701a53676e0ace4cdea1752dc04697": "PAL (Europe)",
+        "dff80de4f889ef5ee70ac748a0391f2ed220d0e9": "USA"
+    },
+    "repo": "https://github.com/papand7/nightfire-recomp.git",
+    "branch": "agentunderfire",
+    "toolchain": "https://raw.githubusercontent.com/papand7/nightfire-recomp/agentunderfire/launcher/toolchain.json",
+    "release_xbes": {
+        "dff80de4f889ef5ee70ac748a0391f2ed220d0e9": [
+            "default.xbe",
+            "bond.xbe",
+            "Driving.xbe"
+        ]
+    },
+    "packages": {
+        "3dbed4eb51701a53676e0ace4cdea1752dc04697": "AgentUnderFire-PAL-package.zip",
+        "dff80de4f889ef5ee70ac748a0391f2ed220d0e9": "AgentUnderFire-USA-package.zip"
+    }
+}

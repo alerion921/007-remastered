@@ -1,0 +1,12 @@
+{
+    "title": "GoldenEye: Rogue Agent",
+    "short": "RogueAgent",
+    "exe": "RogueAgent",
+    "xbe": "default.xbe",
+    "releases": {
+        "23f33f07f3b70ed84debeb9af137081f3f2261f3": "PAL (Europe, En/It/Nl/Sv)"
+    },
+    "repo": "https://github.com/alerion921/007-NightFire-Remastered.git",
+    "branch": "combined",
+    "toolchain": "https://raw.githubusercontent.com/alerion921/007-NightFire-Remastered/main/launcher/toolchain.json"
+}

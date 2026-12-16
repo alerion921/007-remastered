@@ -1,0 +1,21 @@
+{
+    "title": "007: NightFire",
+    "short": "NightFire",
+    "exe": "Nightfire",
+    "exes": [
+        "Nightfire",
+        "NightfireDriving"
+    ],
+    "xbe": "default.xbe",
+    "xbes": [
+        "default.xbe",
+        "Driving.xbe"
+    ],
+    "releases": {
+        "796222e048be3595c323b4c6d9795107132dc4ca": "PAL (Europe)",
+        "7e4b8f8a54bacc61a5897ba5245fdd65bddc0752": "NTSC (USA)"
+    },
+    "repo": "https://github.com/alerion921/007-remastered-launcher.git",
+    "branch": "main",
+    "toolchain": "https://raw.githubusercontent.com/alerion921/007-remastered-launcher/main/launcher/toolchain.json"
+}

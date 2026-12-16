@@ -1,0 +1,63 @@
+# Installed games, user files and extracted disc content
+/games/*/build/
+/NightFire/
+/AgentUnderFire/
+/EoN/
+/FRWL/
+/RogueAgent/
+assets/
+*.[iI][sS][oO]
+*.[xX][iI][sS][oO]
+*.[cC][sS][oO]
+*.[iI][mM][gG]
+*.[cC][uU][eE]
+*.[xX][bB][eE]
+*.[xX][bB][xX]
+*.[bB][iI][kK]
+*.[xX][wW][bB]
+*.[dD][dD][sS]
+*.[tT][gG][aA]
+mods/
+textures/dumps/
+settings*.toml
+graphics.toml
+hdd/
+CrashDumps/
+
+# Downloaded tools, dependencies and build output
+/tools/
+/out/
+/build/
+/generated/
+/games/*/project/generated/
+node_modules/
+/launcher/electron/Tempnf-launcher/
+*.exe
+*.obj
+*.o
+*.pdb
+*.zip
+
+# Local launcher state and temporary files
+/.launcher/
+/.local/
+/.preview/
+/captures/
+*.log
+
+# Local secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Editor and OS files
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Local AI instructions
+CLAUDE.md

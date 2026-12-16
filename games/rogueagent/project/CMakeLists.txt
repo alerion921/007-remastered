@@ -1,0 +1,27 @@
+cmake_minimum_required(VERSION 3.25)
+project(game LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    add_compile_options(-march=x86-64-v2)
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sdk/cmake/XbeRecomp.cmake")
+    set(SDK "${CMAKE_CURRENT_SOURCE_DIR}/sdk")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../sdk/cmake/XbeRecomp.cmake")
+    set(SDK "${CMAKE_CURRENT_SOURCE_DIR}/../../../sdk")
+else()
+    message(FATAL_ERROR "The game runtime SDK is missing")
+endif()
+include("${SDK}/cmake/XbeRecomp.cmake")
+
+set(XBE_HOST_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/game_info.cpp")
+add_xbe_image(RogueAgent default.xbe rogueagent.toml 128 rogueagent)
+
+set(GAME_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/user-game.ico")
+if(WIN32 AND EXISTS "${GAME_ICON}")
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/game_icon.rc" CONTENT "1 ICON \"${GAME_ICON}\"\n" @ONLY)
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/game_icon.rc" PROPERTIES OBJECT_DEPENDS "${GAME_ICON}")
+    target_sources(RogueAgent PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/game_icon.rc")
+endif()

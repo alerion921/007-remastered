@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<title>007 Remastered</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="titlebar">
+  <div class="brand">
+    <span class="mark">007</span><span class="brand-name">REMASTERED</span>
+  </div>
+  <div class="drag"></div>
+  <div class="winbtns">
+    <button data-win="min" title="Minimise"><svg viewBox="0 0 10 10"><path d="M1 5h8"/></svg></button>
+    <button data-win="max" title="Maximise"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7"/></svg></button>
+    <button data-win="close" class="close" title="Close"><svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></button>
+  </div>
+</header>
+
+<div id="shell">
+  <nav id="nav">
+    <button data-page="home" class="active"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Library</span></button>
+    <div class="current"><small>Selected game</small><strong id="hero-title">NightFire</strong></div>
+    <button data-page="servers"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg><span>Servers</span></button>
+    <button data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
+    <button data-page="textures"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><path d="M13 17h8M17 13v8"/></svg><span>HD Textures</span></button>
+    <button data-page="cheats"><svg viewBox="0 0 24 24"><path d="M4 7h16v10H4z"/><path d="M8 12h4M10 10v4M16 11h.01M18 13h.01"/></svg><span>Cheats</span></button>
+    <button data-page="music" id="nav-music" hidden><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span>Music</span></button>
+    <button data-page="log"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M8 11h8M8 15h8M8 7h4"/></svg><span>Log</span></button>
+    <div class="nav-foot"></div>
+  </nav>
+
+  <main>
+    <div id="update-banner" hidden>
+      <span id="update-text"></span>
+      <button class="btn" id="update-get">Download</button>
+      <button class="btn ghost" id="update-later">Later</button>
+    </div>
+    <section id="page-home" class="page active">
+      <div class="page-head"><h1>Game library</h1><span id="library-status" class="muted" aria-live="polite"></span></div>
+      <div id="gametabs" role="group" aria-label="Choose a game">
+        <button data-game="nightfire" class="on"></button>
+        <button data-game="auf"></button>
+        <button data-game="eon"></button>
+        <button data-game="frwl"></button>
+        <button data-game="rogueagent"></button>
+      </div>
+      <div class="play-row">
+        <div class="play-side">
+          <h3 id="selected-title">NightFire</h3>
+          <div id="play-hint" class="muted"></div>
+        </div>
+        <div class="row">
+          <button class="btn ghost small" id="btn-folder">Game folder</button>
+          <button class="btn ghost small" id="btn-logs">Game logs</button>
+        </div>
+        <button id="btn-play" class="play" disabled><span class="play-tri"></span><span id="play-label">Play</span></button>
+      </div>
+      <div id="build-msg" class="msg" role="status"></div>
+      <div id="manage">
+        <div class="manage-head">Manage installation <span id="update-ready" hidden>Update available</span></div>
+      <div class="grid">
+        <div class="card" id="card-game">
+          <div class="card-head"><span class="num">01</span> Your game</div>
+          <div class="card-body">
+            <div id="game-line" class="status-line"></div>
+            <div id="game-path" class="path"></div>
+            <div class="row">
+              <button class="btn" id="btn-pick">Choose a disc image…</button>
+              <button class="btn ghost" id="btn-scan">Look again</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card" id="card-build">
+          <div class="card-head"><span class="num">02</span> <span id="build-title">Install</span></div>
+          <div class="card-body">
+            <div id="build-info"></div>
+            <label class="check" id="license-row"><input type="checkbox" id="license"> <span>I accept the license terms for Microsoft's C++ libraries and Windows SDK <a href="#" id="license-link">Read them</a></span></label>
+            <div id="progress" hidden>
+              <div id="step"></div>
+              <div class="bar"><div id="bar-fill"></div></div>
+              <div id="detail" class="muted"></div>
+            </div>
+            <div class="row">
+              <button class="btn" id="btn-build">Build</button>
+              <button class="btn ghost" id="btn-stop" hidden>Stop</button>
+              <button class="btn" id="btn-reqs" hidden>Install the requirements</button>
+              <button class="btn ghost" id="btn-clean" hidden></button>
+              <button class="btn ghost" id="btn-startover" title="Removes the installed game, the downloaded source and its build, then Install starts clean. Keeps the build tools, your disc image, your saves, settings and HD textures.">Start over</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+      <div id="release-banner" class="banner" hidden></div>
+    </section>
+
+    <!-- SETTINGS: settings.toml and graphics.toml -->
+    <section id="page-servers" class="page">
+      <div class="page-head"><h2>Server browser</h2><span id="srv-status" class="muted" aria-live="polite"></span></div>
+      <p class="lead">Games on this PC, your network and the master server. <b>Join</b> starts the game and connects to that server.</p>
+      <div id="srv-games" class="srv-games" role="group" aria-label="Game"></div>
+      <div class="srv-bar">
+        <input id="srv-search" type="search" placeholder="Search servers and maps" autocomplete="off">
+        <button class="btn" id="srv-refresh">Refresh</button>
+        <button class="btn" id="srv-web">Open the website</button>
+      </div>
+      <div class="srv-bar srv-master-row">
+        <label for="srv-master" class="muted">Master server</label>
+        <select id="srv-master" aria-describedby="srv-master-msg"></select>
+        <button class="btn" id="srv-master-manage" aria-expanded="false" aria-controls="srv-masters">Manage</button>
+        <span id="srv-master-msg" class="muted fine" aria-live="polite"></span>
+      </div>
+      <div class="card srv-masters" id="srv-masters" hidden>
+        <div class="card-body">
+          <p class="muted fine">Saved master servers. The one in use is remembered and given to NightFire too. Edit a name or
+            address in place; a friend's master is typed as their address and port, e.g. 80.213.169.109:27787.</p>
+          <table class="srv-table mst-table">
+            <thead><tr><th>Name</th><th>Address</th><th>Status</th><th></th></tr></thead>
+            <tbody id="mst-rows"></tbody>
+          </table>
+          <div class="srv-bar mst-add">
+            <input id="mst-name" type="text" maxlength="40" placeholder="Name, e.g. Brother" aria-label="New master's name">
+            <input id="mst-url" type="text" spellcheck="false" placeholder="Address, e.g. 80.213.169.109:27787" aria-label="New master's address">
+            <button class="btn" id="mst-add">Add and use</button>
+            <button class="btn ghost" id="mst-original" hidden>Add the original (Dankelsoft)</button>
+          </div>
+          <div id="mst-msg" class="msg" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="card"><table class="srv-table">
+        <thead><tr><th>Server</th><th>Map</th><th>Players</th><th>Address</th><th></th></tr></thead>
+        <tbody id="srv-rows"></tbody>
+      </table>
+      <div id="srv-empty" class="srv-empty"></div></div>
+      <details class="srv-mine card">
+        <summary>Hosting? Check that your server can be listed</summary>
+        <div class="card-body">
+          <p class="muted">A server is listed only when the master server can reach it: it sends the game's own query to your address and the game's UDP port. Start hosting in the game first (NightFire: F1, Host game, with List my host on the master server ticked), then check here.</p>
+          <div class="srv-bar"><label>UDP port <input id="srv-port" type="number" min="1000" max="65535" value="27787"></label>
+            <button class="btn" id="srv-check">Check my server</button></div>
+          <div id="srv-check-msg" class="msg"></div>
+        </div>
+      </details>
+      <details class="srv-mine card" id="host-card">
+        <summary>Host a master server on this PC <span class="muted fine" id="host-badge"></span></summary>
+        <div class="card-body">
+          <p class="muted">Runs a master server inside this launcher. Games you host on this PC (NightFire: F1, Host game)
+            are listed on it automatically. A friend types your address below into their launcher's Master server
+            field, sees your game, and presses Join. It runs while the launcher is open.</p>
+          <div class="srv-bar">
+            <label class="check"><input type="checkbox" id="host-on"> Run a master server on this PC</label>
+            <label class="muted">TCP port <input id="host-port" type="number" min="1024" max="65535" value="27787"></label>
+          </div>
+          <div id="host-status" class="msg"></div>
+          <div class="srv-bar" id="host-share-row" hidden>
+            <span class="muted">Your friends' Master server:</span>
+            <code id="host-share" class="host-share"></code>
+            <button class="btn small" id="host-copy">Copy</button>
+          </div>
+          <ul id="host-listed" class="host-listed"></ul>
+          <p class="muted fine">Needs the port open for TCP as well as UDP: in the router (a TCP/UDP forward of the port to
+            this PC) and in Windows Firewall (allow the launcher and the game if Windows asks).
+            Your public address can change when the router restarts: the one shown here is always the current one.</p>
+        </div>
+      </details>
+    </section>
+
+    <section id="page-settings" class="page">
+      <div class="page-head">
+        <h2>Settings</h2>
+        <div class="tabs" id="settings-tabs"></div>
+      </div>
+      <div id="settings-warn" class="banner warn" hidden></div>
+      <div class="card" id="portable-card" hidden>
+        <div class="card-head">Portable mode</div>
+        <div class="card-body">
+          <p class="muted">This install keeps the launcher's data in AppData. Make it portable so everything stays in
+            this folder and can be moved to another PC.</p>
+          <div class="row">
+            <button class="btn" id="btn-portable">Make portable</button>
+            <span class="muted" id="portable-msg"></span>
+          </div>
+        </div>
+      </div>
+      <div id="settings-body" class="settings-body"></div>
+      <div class="savebar" id="savebar" hidden>
+        <span id="save-text">Unsaved changes</span>
+        <button class="btn ghost" id="btn-revert">Undo</button>
+        <button class="btn" id="btn-save">Save</button>
+      </div>
+    </section>
+
+    <!-- HD TEXTURES: hd_pack -->
+    <section id="page-textures" class="page">
+      <div class="page-head"><h2>HD Textures</h2></div>
+      <p class="lead">Collect textures from your own disc, then upscale them on your GPU with Real-ESRGAN.
+        Choose 2× or 4× resolution. You can resume a collection or pack at any time.</p>
+      <div id="tex-note" class="banner warn" hidden></div>
+      <div class="grid" id="tex-grid">
+        <div class="card">
+          <div class="card-head"><span class="num">01</span> Collect the textures</div>
+          <div class="card-body">
+            <p class="muted" id="collect-text"></p>
+            <div class="row" id="collect-row">
+              <button class="btn" id="btn-collect">Collect all textures now</button>
+              <button class="btn ghost" id="btn-collect-stop" hidden>Stop</button>
+              <button class="btn ghost" id="btn-dump-folder" hidden>Open collected files</button>
+            </div>
+            <div id="collect-progress" hidden><div class="bar"><div></div></div></div>
+            <div id="collect-msg" class="msg" role="status"></div>
+            <label class="switch-row"><span>Save the game's textures while playing</span><input type="checkbox" class="switch" id="dump"></label>
+            <div class="stats">
+              <div><b id="n-dumped">0</b><span>collected</span></div>
+              <div><b id="n-pack">0</b><span id="pack-label">in the HD pack</span></div>
+              <div><b id="n-maps">0</b><span>with PBR maps</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><span class="num">02</span> Make the pack</div>
+          <div class="card-body">
+            <div class="form-row"><span>Size</span>
+              <div class="seg" id="seg-scale"><button data-v="4" class="on">4x</button><button data-v="2">2x</button></div></div>
+            <div class="form-row"><span>Upscaler</span>
+              <div class="seg" id="seg-model"><button data-v="x4plus" class="on">Photo (x4plus)</button><button data-v="anime">Drawn (anime)</button></div></div>
+            <label class="switch-row" id="pbr-row"><span>Normal and height maps (PBR, relief)</span><input type="checkbox" class="switch" id="pbr" checked></label>
+            <label class="switch-row"><span>Make every texture again</span><input type="checkbox" class="switch" id="force"></label>
+            <div id="pack-progress" hidden><div class="bar indet"><div></div></div></div>
+            <div id="pack-msg" class="msg"></div>
+            <div class="row">
+              <button class="btn" id="btn-pack">Make the pack</button>
+              <button class="btn ghost" id="btn-pack-stop" hidden>Stop</button>
+              <button class="btn ghost" id="btn-pack-folder">Open the folder</button>
+            </div>
+            <label class="switch-row"><span>Use the pack in the game</span><input type="checkbox" class="switch" id="use-pack"></label>
+            <label class="switch-row" id="relief-row"><span>Relief on the stones and walls (PBR + Relief)</span><input type="checkbox" class="switch" id="use-relief"></label>
+          </div>
+        </div>
+      </div>
+      <pre id="pack-log" class="log small"></pre>
+      <p class="muted fine">The pack is made from your copy of the game: keep it to yourself, do not share it.</p>
+    </section>
+
+    <section id="page-cheats" class="page">
+      <div class="page-head"><h2>Cheats</h2></div>
+      <p class="lead">Play with the launcher's own cheats. They apply to single-player missions; close the game before changing them.</p>
+      <div class="card"><div class="card-body">
+        <label class="switch-row"><span>God mode — take no damage</span><input type="checkbox" class="switch" id="cheat-god"></label>
+        <label class="switch-row"><span>Infinite ammo — every weapon keeps its rounds</span><input type="checkbox" class="switch" id="cheat-ammo"></label>
+        <div id="cheats-msg" class="msg"></div>
+        <p class="muted fine">These are for your own single-player game. They can make saves, achievements and multiplayer behave unexpectedly.</p>
+      </div></div>
+    </section>
+
+
+    <!-- MUSIC: Xbox custom soundtracks -->
+    <section id="page-music" class="page">
+      <div class="page-head"><h2>Your music</h2></div>
+      <p class="lead">The game plays Xbox custom soundtracks. Each folder in the one you choose becomes a soundtrack;
+        the songs are converted for the game (ffmpeg, about 90 MB, downloaded the first time).</p>
+      <div class="card"><div class="card-body">
+        <div id="music-dir" class="path"></div>
+        <div id="music-msg" class="msg"></div>
+        <div class="row"><button class="btn" id="btn-music">Choose a music folder…</button><button class="btn ghost" id="btn-music-again" hidden>Update my music</button></div>
+      </div></div>
+    </section>
+
+    <!-- LOG -->
+    <section id="page-log" class="page">
+      <div class="page-head"><h2>Log</h2><div class="row"><button class="btn ghost small" id="btn-launcher-log">launcher.log</button></div></div>
+      <pre id="log" class="log"></pre>
+    </section>
+  </main>
+</div>
+<div id="toast"></div>
+<script src="schema.js"></script>
+<script src="schema_auf.js"></script>
+<script src="schema_rogueagent.js"></script>
+<script src="schema_eon.js"></script>
+<script src="schema_frwl.js"></script>
+<script src="scenes.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
