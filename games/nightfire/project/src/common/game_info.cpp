@@ -315,7 +315,7 @@ const app::GameInfo app::kGame = {
                  "Shift switches sprint on (it ends when you stop moving forward, crouch or press Shift again) instead of being held."},
                 {"view_motion", &nf::view_motion, nullptr, "Weapon sway and head bob",
                  "A very light bob as you walk and the gun lagging a little behind the view's turn (the original has none)."},
-                {"game_port", nullptr, &nf::game_port, "Game port (UDP)", "NightFire multiplayer and story co-op. Change in F1."},
+                {"game_port", nullptr, &nf::game_port, "Game port (UDP)", "NightFire multiplayer and story co-op. Change in the Multiplayer menu."},
                 {"coop", &nf::coop, nullptr, "Story co-op (split screen)",
                  "A second player in the story missions on the same screen, on controller 2. From the next mission."},
                 {"coop_friendly_fire", &nf::coop_friendly_fire, nullptr, "Co-op friendly fire",

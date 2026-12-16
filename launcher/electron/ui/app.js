@@ -196,11 +196,14 @@ function render() {
 
     const play = $('btn-play');
     $('play-label').textContent = S.built ? 'Play' : 'Install';
-    play.disabled = busy || !g.ok || (!S.built && !canBuild);
+    // an installed game with a newer build waiting is not played until it is updated
+    const outdated = S.built && S.update;
+    play.disabled = busy || !g.ok || (!S.built && !canBuild) || outdated;
     const assetsDir = game;
     $('play-hint').textContent = !g.ok ? `Put your .iso beside the launcher, or the game's files in assets\\${assetsDir}.`
+        : outdated ? 'A new version is ready. Press Update to play.'
         : building ? 'Building…' : !S.built ? ($('license').checked ? 'Builds the game, then it is ready to play.' : 'Accept the license terms to install.')
-        : nightfire() ? 'Press F1 at the main menu to host or join by IP.'
+        : nightfire() ? 'Host or join from the Multiplayer menu in the game.'
         : game === 'rogueagent' ? 'Experimental Xbox port. Press F1 for settings.'
         : game === 'frwl' ? 'The first start builds the game for this PC (once). F10 opens the settings.' : 'Press F1 in the game to open settings.';
     $('btn-folder').disabled = $('btn-logs').disabled = !S.built;

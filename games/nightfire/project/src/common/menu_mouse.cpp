@@ -299,7 +299,6 @@ bool MenuMessage(void*, uint32_t msg, uintptr_t key, intptr_t flags, intptr_t* r
     }
     if (msg == 0x100 && !(flags & (1 << 30))) {  // WM_KEYDOWN, no repeat
         if (key == 0x0D) g_enter = true;
-        if (key == 0x70) g_online = true;
     }
     if (msg == 0x0008) g_enter = g_online = false;  // WM_KILLFOCUS
     return false;
@@ -454,6 +453,14 @@ void MenuMouse(int port, input::Pad& p) {
                 p.analog[input::kB - input::kA] = 0;
                 if (!b_was) Press(p, input::kA);  // once: A again on the options page would apply them
             }
+            // the pause screen has no Back of its own (the game closes it on Start): Back, Esc and the right button
+            // resume, once per press
+            static bool pause_b_was = false;
+            if (page == 0x4000004B && b) {
+                p.analog[input::kB - input::kA] = 0;
+                if (!pause_b_was) Press(p, input::kStart);
+            }
+            pause_b_was = page == 0x4000004B && b;
             b_was = b;
         }
     } else {

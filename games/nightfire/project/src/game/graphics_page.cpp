@@ -363,14 +363,14 @@ const std::vector<MenuRow> kJoinRows = {
     {kJoinOctet0 + 1, nf::kMenuChoice, "Address (2nd)", "The address's second number (left and right).", 7},
     {kJoinOctet0 + 2, nf::kMenuChoice, "Address (3rd)", "The address's third number (left and right).", 8},
     {kJoinOctet0 + 3, nf::kMenuChoice, "Address (4th)", "The address's fourth number (left and right).", 9},
-    {kJoinAddress, nf::kMenuChoice, "Join This Address", "Join the host at the address above (F1 lets you type an IP and UDP port).", 10},
+    {kJoinAddress, nf::kMenuChoice, "Join This Address", "Join the host at the address above.", 10},
 };
 // Netplay's rows (the main menu's Netplay item): host, the games found on this network, join the one chosen
 constexpr uint32_t kNetHost = 0x1000FC91, kNetServer = 0x1000FC92, kNetJoin = 0x1000FC93, kNetPublish = 0x1000FD3A;
 constexpr uint32_t kNetOnline = 0x1000FD3B, kNetOnlineJoin = 0x1000FD3C, kNetOnlineRefresh = 0x1000FD3D;
 const std::vector<MenuRow> kNetRows = {
     {kNetHost, nf::kMenuChoice, "Host Game", "Start a game others on this network can join, then choose its options.", 0},
-    {kNetPublish, nf::kMenuChoice, "Publish Online", "List this game on the online list (the master server) while it is hosted: others find it from the Online browser. F1 shows the selected UDP port and listing status.", 3},
+    {kNetPublish, nf::kMenuChoice, "Publish Online", "List this game on the online list (the master server) while it is hosted: others find it from the Online browser.", 3},
     {kNetServer, nf::kMenuChoice, "Game", "The games found on this network: PC, map, players.", 1},
     {kNetJoin, nf::kMenuChoice, "Join Game", "Join the game chosen above.", 2},
     {kNetOnline, nf::kMenuChoice, "Online", "The games on the online list (the master server): PC, map, players, mode.", 4},
@@ -823,7 +823,7 @@ std::string CoopAddrHelp() {
     const std::string pub = netplay::PublicAddress(&known);
     return "Your address: " + ips + " (port " + std::to_string(netplay::SessionPort()) + "). Over the internet: " +
            (pub.empty() ? std::string(known ? "unknown" : "looking it up") : pub) + ", with UDP " +
-           std::to_string(netplay::SessionPort()) + " forwarded to this PC (or a VPN such as Tailscale). F1: the Online panel.";
+           std::to_string(netplay::SessionPort()) + " forwarded to this PC (or a VPN such as Tailscale).";
 }
 uint32_t g_coop_player = 0, g_coop_mode = 0xFF;  // the Co-op page open (its mode as last seen), else 0xFF
 void EnterCoop(X86Context& ctx, uint32_t player) {

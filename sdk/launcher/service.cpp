@@ -272,6 +272,7 @@ struct Service {
             if (cmd == "local_test" && test.empty()) e = "Choose a local test mode.";
             if (busy) e = "Busy with " + job_name + ".";
             else if (!builder->Built()) e = "The game is not built yet.";
+            else if (update) e = "A new version is ready. Update the game first.";
             else if (!copy.ok) e = copy.error.empty() ? "No game copy." : copy.error;
             const bool ok = e.empty() && builder->Launch(e, test);
             Send({{"ev", "done"}, {"job", cmd}, {"ok", ok}, {"message", e}});

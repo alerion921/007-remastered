@@ -719,6 +719,7 @@ ipcMain.handle('game:join', (_, id, address, port) => {
     if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(address) || !(port > 0 && port < 65536)) return { ok: false, message: 'Not an IPv4 address and port.' };
     const dir = playDir(g), exe = path.join(dir, g.exe + EXE);
     if (!g.state || !g.state.built || !fs.existsSync(exe)) return { ok: false, message: 'Install the game first (Library).' };
+    if (g.state.update) return { ok: false, message: 'A new version is ready. Update the game first (Library).' };
     ensureShaderCompiler(g);
     const env = { ...process.env, ...isoEnv(g) };
     if (id === 'nightfire') env.NF_JOIN = `${address}:${port}`;
@@ -880,7 +881,13 @@ app.whenReady().then(() => {
         // again (not while one is busy: on the next turn)
         let pending = false;
         const others = new Set();  // the other games whose copies changed (refreshVendoredBundles), not yet asked
+        let turning = false;
         const turn = async () => {
+            if (turning) return;
+            turning = true;
+            try { await turnOnce(); } finally { turning = false; }
+        };
+        const turnOnce = async () => {
             pending = (await refreshCheckoutBundles()) || pending;
             for (const id of await refreshVendoredBundles()) others.add(id);
             for (const id of [...others]) {
@@ -899,7 +906,8 @@ app.whenReady().then(() => {
             pending = false;
         };
         setTimeout(turn, 3000);
-        setInterval(turn, 60000);
+        setInterval(turn, 30000);
+        app.on('browser-window-focus', () => turn());  // changes made while the launcher was in the background
     }
 });
 app.on('before-quit', () => {

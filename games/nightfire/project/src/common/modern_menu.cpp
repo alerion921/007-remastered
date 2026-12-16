@@ -820,7 +820,7 @@ void NightfireUi(const ModernPage& page, float W, float H, ImDrawList* dl, ImFon
         const float left = pw + 30 * s, right = W - 60 * s;
         const float u = std::max(.5f * s, std::min(s, (right - left) / 680.f));
         float y = content_top;
-        Tracked(dl, bold, 24 * u, {left, y}, kGold, SlotSummary(page.slots, page.next_round) + "  /  F1 DETAILS", 2 * s);
+        Tracked(dl, bold, 24 * u, {left, y}, kGold, SlotSummary(page.slots, page.next_round), 2 * s);
         y += 48 * s;
         for (const auto& slot : page.slots) {
             const bool mine = slot.mine(page.me);
@@ -918,7 +918,7 @@ void NightfireUi(const ModernPage& page, float W, float H, ImDrawList* dl, ImFon
         Tracked(dl, bold, fs * 0.85f, {ba.x + 50 * s, (ba.y + bb.y) * 0.5f - fs * 0.45f}, on_back ? kInk : kCream,
                 session ? "LEAVE" : "BACK", 3 * s);
     }
-    // ONLINE: the Online page (host, join by IP, the players), as F1 opens it; not in the driving missions' menus
+    // ONLINE: the Online page (host, join by IP, the players), not in the driving missions' menus
     const ImVec2 oa{bb.x + 16 * s, ba.y}, ob{bb.x + 16 * s + 262 * s, bb.y};
     const bool on_online = !kDriving && !over_ui && In(m, oa, ob);
     if (!kDriving) {
@@ -938,7 +938,7 @@ void NightfireUi(const ModernPage& page, float W, float H, ImDrawList* dl, ImFon
         if (hint.empty() || hint.find('[') == std::string::npos)
             hint = "[Enter] Select [Esc] Back [Left/Right] Change [1-9] Pick [Wheel] Scroll";
         if (hint.find("[1-9]") == std::string::npos && n > 1) hint += " [1-9] Pick";
-        if (!kDriving) hint += session ? " [F1] Session" : " [F1] Multiplayer";
+        (void)session;
         Keycaps(dl, bold, small, W, H, (foot + H) * 0.5f, (kDriving ? bb.x : ob.x) + 40 * s, hint);
     }
     // ---- the mouse
@@ -1299,7 +1299,7 @@ void ModernMenuUi(double) {
         const float u = std::max(.5f*s, std::min(s, (right - left) / 680.f));
         float y = top0;
         const int free = int(std::count_if(page.slots.begin(), page.slots.end(), [](auto& slot) { return slot.open(); }));
-        const auto summary = "MULTIPLAYER     /     " + std::to_string(free) + " OPEN     /     F1 DETAILS";
+        const auto summary = "MULTIPLAYER     /     " + std::to_string(free) + " OPEN";
         dl->AddText(small, 28*u, {left, y}, kCyan, summary.c_str());
         y += 48*s;
         for (const auto& slot : page.slots) {

@@ -24,6 +24,7 @@
 
 #include "app/app.h"
 #include "common/nightfire.h"
+#include "common/nightfire_theme.h"
 #include "core/input.h"
 #include "core/log.h"
 #include "gpu/style.h"
@@ -117,9 +118,13 @@ void Toast() {
     ImVec2 p0{io.DisplaySize.x - w - 40 * s, io.DisplaySize.y - h - 120 * s};
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     auto fade = [&](ImU32 c) { return (c & 0x00FFFFFF) | (ImU32(float(c >> 24) * a) << 24); };
-    dl->AddRectFilled(p0, {p0.x + w, p0.y + h}, fade(kNavy), 10 * s);
-    dl->AddRectFilled(p0, {p0.x + 6 * s, p0.y + h}, fade(kElectric), 10 * s, ImDrawFlags_RoundCornersLeft);
-    dl->AddText(f, fs, {p0.x + pad + 8 * s, p0.y + pad * 0.7f}, fade(ok ? kIce : Col(255, 150, 120)), text.c_str());
+    // the menus' theme, as photo mode's panel: NightFire's ink, ember and cream, or Blue's navy and electric blue
+    const bool blue = menu_theme == 1;
+    const ImU32 navy = blue ? kNavy : theme::Alpha(theme::kInk, 225), electric = blue ? kElectric : theme::kEmber,
+                ice = blue ? kIce : theme::kCream;
+    dl->AddRectFilled(p0, {p0.x + w, p0.y + h}, fade(navy), 10 * s);
+    dl->AddRectFilled(p0, {p0.x + 6 * s, p0.y + h}, fade(electric), 10 * s, ImDrawFlags_RoundCornersLeft);
+    dl->AddText(f, fs, {p0.x + pad + 8 * s, p0.y + pad * 0.7f}, fade(ok ? ice : Col(255, 150, 120)), text.c_str());
 }
 
 // the performance overlay
