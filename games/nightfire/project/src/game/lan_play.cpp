@@ -1961,7 +1961,9 @@ X86_FUNC(sub_00031530) {  // an NPC's or bot's think (cdecl: the object)
         g_own_posture = false;
         ctx.eax = eax;
     }
+    const bool aimed = nf::CoopAim(obj);  // story co-op: an NPC nearer player 2 aims at it (the table swapped for the think)
     __imp__sub_00031530(ctx, base);
+    if (aimed) nf::CoopAimDone();
     if (slot >= kFirstBot && key0 < 0) HitBot(ctx, obj);  // the host's own bot hit from the network: its next think
     if (slot < kFirstBot) return;
     // a puppet: the AI's own frame ran (it spawns the body and animates it; 0x37C10 gives it no target), then moved

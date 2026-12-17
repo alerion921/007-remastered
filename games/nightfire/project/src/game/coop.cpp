@@ -17,6 +17,9 @@
 //   Player 1's death is the game's own (the mission failed).
 // - triggers and objectives read player 1 alone (most of the level's logic): player 2 is kept near (moved beside player
 //   1 after 3 s over 20 units away or outside the level's zones, never in a cutscene; 0x21110 relinks its zone).
+// - an NPC's AI (sight, aim, shots: the functions under its think 0x31530) takes [0x1F6654], player 1, as its target:
+//   player 2 walked past it unseen. The think of an NPC that is nearer player 2 runs with the table's two entries
+//   swapped (CoopAim), so everything it reads as "the player" is player 2; put back as the think returns.
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
@@ -43,7 +46,8 @@ float F(uint32_t va) { return kernel::G<float>(va); }
 void SetF(uint32_t va, float v) { kernel::G<float>(va) = v; }
 bool Plausible(uint32_t va) { return va >= 0x10000 && (va & 0x7FFFFFFF) < 0x8000000; }
 bool On() { return nf::CoopSplit() != 0; }
-// NF_COOP_OFF (a test): bits leave parts out: 1 the HUD, 2 the guns, 4 the body, 8 cutscenes and death, 16 the leash
+// NF_COOP_OFF (a test): bits leave parts out: 1 the HUD, 2 the guns, 4 the body, 8 cutscenes and death, 16 the leash,
+// 32 the NPCs' aim at player 2, 64 the objective messages for player 2
 int Off() {
     static const int v = [] {
         const char* e = std::getenv("NF_COOP_OFF");
@@ -51,7 +55,8 @@ int Off() {
     }();
     return v;
 }
-uint32_t Player(int p) { return R32(kPlayers + 4 * uint32_t(p)); }
+bool g_swapped = false;  // the players' table swapped for an NPC's think (CoopAim): Player(p) still gives player p
+uint32_t Player(int p) { return R32(kPlayers + 4 * uint32_t(g_swapped && p < 2 ? 1 - p : p)); }
 bool Dead(uint32_t obj) { uint16_t s = kernel::G<uint16_t>(obj + kState); return s == 2 || s == 3; }  // +0xD2 the move
 uint32_t Scratch() {
     static uint32_t s = mem::AllocSystem(0x40);
@@ -160,6 +165,51 @@ void CoopNpc(uint32_t obj) {
         for (auto& [id, s] : seen) std::snprintf(one, sizeof(one), " %08X:%.1f/%u", id, s.first / std::max(s.second, 1u), s.second), line += one;
         LOGR("nightfire: co-op anims seen (id:mean speed/frames):%s", line.c_str());
     }
+}
+
+// An NPC whose nearer player is player 2: its think runs with the players' table's two entries swapped, so the AI's
+// every read of [0x1F6654] (sight, aim, hits, "is it the player") is player 2. Each NPC keeps its target until the
+// other player is clearly nearer (a quarter closer, for half a second) or it dies, so it does not flicker between two
+// players at the same distance. Only the NPC's own state and the two players' positions decide, the same on every PC
+// of an online game. Not in a cutscene (scripted), nor for the players' own objects.
+bool CoopAim(uint32_t npc) {
+    if (!On() || (Off() & 32) || g_swapped || R32(kCutscene) || !Plausible(npc)) return false;
+    const uint32_t pl[2] = {R32(kPlayers), R32(kPlayers + 4)};
+    if (!Plausible(pl[0]) || !Plausible(pl[1]) || npc == pl[0] || npc == pl[1]) return false;
+    struct Aim {
+        uint8_t who = 0;
+        uint16_t held = 0;
+    };
+    static std::unordered_map<uint32_t, Aim> aims;  // by the NPC's object
+    static uint32_t level = 0;
+    if (R32(0x1F658C) != level || aims.size() > 4096) level = R32(0x1F658C), aims.clear();
+    Aim& a = aims[npc];
+    float d[2];
+    for (int p = 0; p < 2; p++) {
+        d[p] = 0;
+        for (uint32_t k = 0; k < 12; k += 4) d[p] += std::pow(F(npc + kPlace + k) - F(pl[p] + kPlace + k), 2.0f);
+    }
+    const int was = a.who, other = 1 - was;
+    const bool dead_was = Dead(pl[was]), dead_other = Dead(pl[other]);
+    if ((dead_was && !dead_other) || (!dead_was && !dead_other && a.held >= 30 && d[other] < 0.5625f * d[was])) {
+        a.who = uint8_t(other), a.held = 0;
+        static int said = 0;
+        if (a.who == 1 && said++ < 8)
+            LOGR("nightfire: co-op: an NPC (%08X) now aims at player 2 (%.1f away, player 1 %.1f)", npc,
+                 std::sqrt(d[1]), std::sqrt(d[0]));
+    }
+    if (a.held < 0xFFFF) a.held++;
+    if (a.who != 1) return false;
+    W32(kPlayers, pl[1]), W32(kPlayers + 4, pl[0]);
+    g_swapped = true;
+    return true;
+}
+
+void CoopAimDone() {
+    if (!g_swapped) return;
+    const uint32_t first = R32(kPlayers), second = R32(kPlayers + 4);
+    W32(kPlayers, second), W32(kPlayers + 4, first);
+    g_swapped = false;
 }
 
 // aim.cpp's 0xB6190 hook: before the HUD's update the full screen places back, after it the places in the view
@@ -428,6 +478,26 @@ X86_FUNC(sub_000ABBD0) {  // a player released (obj, matrix* or 0, snap): player
         Beside(obj, pos, 1.2f);
         if (!MoveTo(ctx, second, pos)) Beside(obj, pos, -1.2f), MoveTo(ctx, second, pos);
     }
+    ctx.eax = eax;
+}
+
+// ---- the HUD's messages for both players
+// A message is queued by 0xD1D70 (player, flag, type, text, a, b; cdecl) for one player: the story's objectives and
+// hints name player 0 (a literal in the caller), so player 2 never saw them. From those callers (the return address
+// is the call's end) the message is queued for player 2 as well, the same on every PC of an online game.
+X86_EXTERN_FUNC(__imp__sub_000D1D70);
+X86_FUNC(sub_000D1D70) {
+    static constexpr uint32_t kLiteralZero[] = {0x9C3A7, 0x9C494, 0xAF57E, 0xD054F, 0xD2B6F, 0x2FA07, 0x39BFE, 0xD1B6A};
+    uint32_t args[6];
+    for (int i = 0; i < 6; i++) args[i] = R32(ctx.esp + 4 + 4 * uint32_t(i));
+    const uint32_t from = R32(ctx.esp);
+    const bool both = On() && !(Off() & 64) && !R32(kMulti) && (args[0] & 0xFF) == 0 && Plausible(Player(1)) &&
+                      std::find(std::begin(kLiteralZero), std::end(kLiteralZero), from) != std::end(kLiteralZero);
+    __imp__sub_000D1D70(ctx, base);
+    if (!both) return;
+    const uint32_t eax = ctx.eax;
+    args[0] = 1;
+    kernel::CallGuest(ctx, 0xD1D70, args, 6);
     ctx.eax = eax;
 }
 

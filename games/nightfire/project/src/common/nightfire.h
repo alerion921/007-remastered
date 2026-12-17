@@ -216,6 +216,8 @@ int CoopSplit();             // 0 one view, 1 two one above the other, 2 side by
 void CoopHud(uint32_t actor, bool after);  // a player's HUD in its own view (src/game/coop.cpp; around 0xB6190)
 void CoopFrame(X86Context& ctx);           // co-op's frame: the guns' views, player 2's respawn and leash
 void CoopNpc(uint32_t obj);  // an NPC's think (NF_COOP_ANIMS=1: the animations its body plays, logged)
+bool CoopAim(uint32_t npc);  // before an NPC's think: true when the players' table was swapped so it aims at player 2
+void CoopAimDone();          // after the think: the table put back (only when CoopAim said true)
 void CoopWeaponCheck(X86Context& ctx);
 void InjectMpAnims(X86Context& ctx);  // a story level: the multiplayer's player animations put in (src/game/mp_anims.cpp)
 bool CoopMpAnims();
