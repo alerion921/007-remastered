@@ -26,7 +26,7 @@
     <button data-page="servers"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01M11 7h6M11 17h6"/></svg><span>Servers</span></button>
     <button data-page="settings"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Settings</span></button>
     <button data-page="textures"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><path d="M13 17h8M17 13v8"/></svg><span>HD Textures</span></button>
-    <button data-page="cheats"><svg viewBox="0 0 24 24"><path d="M4 7h16v10H4z"/><path d="M8 12h4M10 10v4M16 11h.01M18 13h.01"/></svg><span>Cheats</span></button>
+    <button data-page="laptop"><svg viewBox="0 0 24 24"><path d="M4 7h16v10H4z"/><path d="M8 12h4M10 10v4M16 11h.01M18 13h.01"/></svg><span>Laptop mode</span></button>
     <button data-page="music" id="nav-music" hidden><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg><span>Music</span></button>
     <button data-page="log"><svg viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5z"/><path d="M8 11h8M8 15h8M8 7h4"/></svg><span>Log</span></button>
     <div class="nav-foot"></div>
@@ -245,14 +245,13 @@
       <p class="muted fine">The pack is made from your copy of the game: keep it to yourself, do not share it.</p>
     </section>
 
-    <section id="page-cheats" class="page">
-      <div class="page-head"><h2>Cheats</h2></div>
-      <p class="lead">Play with the launcher's own cheats. They apply to single-player missions; close the game before changing them.</p>
+    <section id="page-laptop" class="page">
+      <div class="page-head"><h2>Laptop mode</h2></div>
+      <p class="lead">For laptops that cannot hold a steady frame rate. It turns the heavy extras off, lowers the render scale, caps the frame rate so the machine stays cooler, and asks Windows to run this game on the fast graphics card. Your old settings are saved and come back when you turn it off.</p>
       <div class="card"><div class="card-body">
-        <label class="switch-row"><span>God mode — take no damage</span><input type="checkbox" class="switch" id="cheat-god"></label>
-        <label class="switch-row"><span>Infinite ammo — every weapon keeps its rounds</span><input type="checkbox" class="switch" id="cheat-ammo"></label>
-        <div id="cheats-msg" class="msg"></div>
-        <p class="muted fine">These are for your own single-player game. They can make saves, achievements and multiplayer behave unexpectedly.</p>
+        <label class="switch-row"><span>Laptop mode for this game</span><input type="checkbox" class="switch" id="laptop-on"></label>
+        <div id="laptop-msg" class="msg"></div>
+        <p class="muted fine">Close the game before changing it. Plug the laptop in and set Windows' power mode to Best performance for the most speed. Anything you change in Settings afterwards is kept; turning laptop mode off only restores the values it changed.</p>
       </div></div>
     </section>
 

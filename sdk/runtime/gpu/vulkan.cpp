@@ -4264,6 +4264,7 @@ private:
     bool water_drawn_ = false;  // this frame drew water (SetWaterDrawn at its present)
     bool refl_floor_ = false;   // the draw reflects as a floor (Reflectivity): only where it faces up
     bool ViewUp(float aspect, float up[3]) const;  // the world's up in the view (rt_cams_), false unknown
+    float ViewTy() const;                          // the view's vertical half angle's tangent the passes take
     float stage_glass_ = 0;
     bool stage_solid_ = false, stage_seen_ = false;
     bool stage_movie_ = false;  // stage 0's texture is a movie's frame (YUY2, 320 wide or more)
@@ -8232,7 +8233,7 @@ bool VulkanBackend::RtBuild(float aspect) {
     for (uint32_t k = 0; k < 2; k++) {
         if (!lv[k].ng) continue;
         VkAccelerationStructureInstanceKHR& i = in[ni++];
-        const float ty = 0.5774f;  // an assumed 60 degree vertical view, as the screen-space passes take it
+        const float ty = ViewTy();  // the vertical view the screen-space passes take (60 degrees, or the camera's)
         i.transform.matrix[0][0] = ty * aspect;
         i.transform.matrix[1][1] = ty;
         i.transform.matrix[2][2] = 1;
@@ -8308,7 +8309,7 @@ void VulkanBackend::RtPass(Target& rt, Target* ds) {
     dirty_ = true;
     Barrier();
     bool kept = ds->rt_depth.img && ds->rt_depth_frame == presents_ + 1;
-    float c[16] = {1.0f / rt.w, 1.0f / rt.h, 0.5774f, aspect,
+    float c[16] = {1.0f / rt.w, 1.0f / rt.h, ViewTy(), aspect,
                    st.rt_radius, st.rt_ao, float(st.rt_rays), scene_wbuf_ ? 1.0f : 0.0f,
                    float(test), kept ? 1.0f : 0.0f, 1.0f / hw, 1.0f / hh,
                    app::kGame.rt_gun_left_out ? 1.0f : 0.0f, 0, 0, 0};
@@ -8371,7 +8372,7 @@ void VulkanBackend::RtReflectPass(Target& rt, Target* ds) {
     dirty_ = true;
     Barrier();
     bool kept = ds->rt_depth.img && ds->rt_depth_frame == presents_ + 1;
-    float c[12] = {1.0f / rt.w, 1.0f / rt.h, 0.5774f, float(rt.w) / float(rt.h),
+    float c[12] = {1.0f / rt.w, 1.0f / rt.h, ViewTy(), float(rt.w) / float(rt.h),
                    st.reflection_strength, scene_wbuf_ ? 1.0f : 0.0f, float(test), 2.0f,
                    kept ? 1.0f : 0.0f, 0, 0, 0};
     ViewUp(float(rt.w) / float(rt.h), &c[9]);  // floor reflections: the world's up in the view
@@ -8451,7 +8452,7 @@ void VulkanBackend::RtRelightPass(Target& rt, Target* ds) {
     const RtCam* cam = nullptr;
     for (const auto& [h, c] : rt_cams_)
         if (!cam || c.tris > cam->tris) cam = &c;
-    const float ty = 0.5774f, aspect = float(rt.w) / float(rt.h);
+    const float ty = ViewTy(), aspect = float(rt.w) / float(rt.h);
     const float scale[3] = {ty * aspect, ty, 1};  // the instance's (RtBuild)
     auto place = [&](const float* w, float one, float* out) {
         for (int r = 0; r < 3; r++)
@@ -8787,7 +8788,7 @@ void VulkanBackend::LightPass(Target& rt, Target* ds) {
         return e && *e >= '1' && *e <= '9' ? *e - '0' : 0;
     }();
     float c[16] = {float(rt.w), float(rt.h), 0, float(kLights),
-                   st.light_strength, 0.5774f, float(rt.w) / float(rt.h), scene_wbuf_ ? 1.0f : 0.0f,
+                   st.light_strength, ViewTy(), float(rt.w) / float(rt.h), scene_wbuf_ ? 1.0f : 0.0f,
                    float(kLightTilesX), float(kLightTilesY), 0.002f, float(test),
                    1.0f / rt.w, 1.0f / rt.h, 3000.0f, 0};
     bool kept = ds->rt_depth.img && ds->rt_depth_frame == presents_ + 1;
@@ -10080,7 +10081,7 @@ void VulkanBackend::StylePass(Target& rt, Target* ds) {
                 st.mode != kStyleRetro && (!rt_reflected_ || st.water);
     c[32] = mask && ViewCount() < 2 ? st.reflection_strength : 0.0f;
     c[33] = st.reflections == kReflectHigh ? 48.0f : 20.0f;
-    c[34] = 0.5774f;
+    c[34] = ViewTy();
     c[35] = float(rt.w) / float(rt.h);
     c[36] = 0.04f;
     c[37] = 3.0f;
@@ -10100,7 +10101,8 @@ void VulkanBackend::StylePass(Target& rt, Target* ds) {
     for (const auto& [hash, cam] : rt_cams_)
         if (!water_cam || cam.tris > water_cam->tris) water_cam = &cam;
     if (st.water && water_cam) {
-        const float scale[3] = {0.5774f * float(rt.w) / float(rt.h), 0.5774f, 1};
+        const float water_ty = ViewTy();
+        const float scale[3] = {water_ty * float(rt.w) / float(rt.h), water_ty, 1};
         float m[3][4];
         for (int row = 0; row < 3; row++)
             for (int col = 0; col < 4; col++) m[row][col] = water_cam->r[row][col] * scale[row];
@@ -10189,7 +10191,7 @@ void VulkanBackend::WeatherPass(Target& rt, Target* ds) {
     const RtCam* cam = nullptr;
     for (const auto& [h, c] : rt_cams_)
         if (!cam || c.tris > cam->tris) cam = &c;
-    const float ty = 0.5774f, aspect = float(rt.w) / float(rt.h);
+    const float ty = ViewTy(), aspect = float(rt.w) / float(rt.h);
     const float scale[3] = {ty * aspect, ty, 1};
     float m[3][4];
     for (int r = 0; r < 3; r++)
@@ -10313,7 +10315,7 @@ void VulkanBackend::BloodPass(Target& rt, Target* ds) {
     const RtCam* cam = nullptr;
     for (const auto& [h, c] : rt_cams_)
         if (!cam || c.tris > cam->tris) cam = &c;
-    const float ty = 0.5774f, aspect = float(rt.w) / float(rt.h);
+    const float ty = ViewTy(), aspect = float(rt.w) / float(rt.h);
     const float scale[3] = {ty * aspect, ty, 1};
     float m[3][4];
     for (int r = 0; r < 3; r++)
@@ -10393,7 +10395,7 @@ void VulkanBackend::ParticlePass(Target& rt, Target* ds) {
     const RtCam* cam = nullptr;
     for (const auto& [h, c] : rt_cams_)
         if (!cam || c.tris > cam->tris) cam = &c;
-    const float ty = 0.5774f, aspect = float(rt.w) / float(rt.h);
+    const float ty = ViewTy(), aspect = float(rt.w) / float(rt.h);
     const float scale[3] = {ty * aspect, ty, 1};
     float m[3][4];
     for (int r = 0; r < 3; r++)
@@ -10575,7 +10577,7 @@ void VulkanBackend::GtaoPass(Target& rt, Target* ds) {
     }();
     const bool high = st.quality_ao >= 2 || QualityAo(st) > 0.6f;
     const bool kept = ds->rt_depth.img && ds->rt_depth_frame == presents_ + 1;
-    float c[12] = {1.0f / rt.w, 1.0f / rt.h, 0.5774f, float(rt.w) / float(rt.h),
+    float c[12] = {1.0f / rt.w, 1.0f / rt.h, ViewTy(), float(rt.w) / float(rt.h),
                    kept ? 1.0f : 0.0f, QualityAo(st), 1.0f * st.ao_radius, high ? 4.0f : 2.0f,
                    high ? 8.0f : 5.0f, 1.0f / aw, 1.0f / ah, float(test)};
     End();
@@ -10885,6 +10887,28 @@ void VulkanBackend::ToneResolve(Target& rt) {
                                  st.auto_exposure ? ", auto exposure" : "");
 }
 
+// the vertical half angle's tangent the screen-space passes take: 60 degrees (0.5774) unless the title zooms its camera
+// (SetViewFovMeasured), then the level's camera's own. Its rows are the screen's place and depth times the view's, so the
+// depth row's length over the screen's y row's is the tangent. Near 60 degrees it stays 0.5774 (the look as tuned)
+float VulkanBackend::ViewTy() const {
+    constexpr float kDefault = 0.5774f;
+    if (!ViewFovMeasured() || ViewCount() >= 2) return kDefault;
+    const RtCam* cam = nullptr;
+    for (const auto& [h, c] : rt_cams_)
+        if (!cam || c.tris > cam->tris) cam = &c;
+    if (!cam) return kDefault;
+    float depth = 0, screen_y = 0;
+    for (int i = 0; i < 3; i++) depth += cam->r[2][i] * cam->r[2][i], screen_y += cam->r[1][i] * cam->r[1][i];
+    if (!(depth > 1e-12f) || !(screen_y > 1e-12f)) return kDefault;
+    const float ty = std::clamp(std::sqrt(depth / screen_y), 0.05f, 3.0f);
+    if (std::abs(ty / kDefault - 1.0f) < 0.03f) return kDefault;
+    static int said = 0;
+    static float last = 0;
+    if (said < 12 && std::abs(ty / (last > 0 ? last : kDefault) - 1.0f) > 0.15f)
+        said++, last = ty, LOGR("vulkan: the view's vertical angle read from the camera (tangent %.4f, 60 degrees is %.4f)", ty, kDefault);
+    return ty;
+}
+
 // the world's up in the view (the level's camera, rt_cams_: rows scaled as the screen-space passes' view), unit length
 bool VulkanBackend::ViewUp(float aspect, float up[3]) const {
     up[0] = up[1] = up[2] = 0;
@@ -10892,7 +10916,7 @@ bool VulkanBackend::ViewUp(float aspect, float up[3]) const {
     for (const auto& [h, c] : rt_cams_)
         if (!cam || c.tris > cam->tris) cam = &c;
     if (!cam) return false;
-    const float ty = 0.5774f, scale[3] = {ty * aspect, ty, 1};
+    const float ty = ViewTy(), scale[3] = {ty * aspect, ty, 1};
     float v[3], l = 0;
     for (int r = 0; r < 3; r++) v[r] = cam->r[r][1] * scale[r], l += v[r] * v[r];
     if (l < 1e-12f) return false;
@@ -10919,7 +10943,7 @@ void VulkanBackend::ContactPass(Target& rt, Target* ds) {
         return e && *e == '1' ? 1 : 0;
     }();
     const bool kept = ds->rt_depth.img && ds->rt_depth_frame == presents_ + 1;
-    float c[12] = {1.0f / rt.w, 1.0f / rt.h, 0.5774f, float(rt.w) / float(rt.h),
+    float c[12] = {1.0f / rt.w, 1.0f / rt.h, ViewTy(), float(rt.w) / float(rt.h),
                    kept ? 1.0f : 0.0f, 0.4f, 0.35f, 12.0f, 0, 0, 0, float(test)};
     if (!ViewUp(float(rt.w) / float(rt.h), &c[8])) return;
     End();
@@ -10950,7 +10974,7 @@ bool VulkanBackend::Reproject(const Target& rt) {
     for (const auto& [h, c] : rt_cams_)
         if (!cam || c.tris > cam->tris) cam = &c;
     if (!cam) return false;
-    const float ty = 0.5774f, aspect = float(rt.w) / float(rt.h);
+    const float ty = ViewTy(), aspect = float(rt.w) / float(rt.h);
     const float scale[3] = {ty * aspect, ty, 1};
     float m[3][4];
     for (int r = 0; r < 3; r++)
@@ -10989,7 +11013,7 @@ void VulkanBackend::Accumulate(Target& rt, Image& cur, Image (&acc)[2], uint64_t
         return e ? std::atoi(e) : 0;
     }();
     const bool last = frame == presents_ && rp_ok_;
-    float c[32] = {1.0f / cur.w, 1.0f / cur.h, 0.5774f, float(rt.w) / float(rt.h),
+    float c[32] = {1.0f / cur.w, 1.0f / cur.h, ViewTy(), float(rt.w) / float(rt.h),
                    last ? 1.0f : 0.0f, 0.2f, distance ? 1.0f : 0.0f, float(test)};
     std::memcpy(c + 8, rp_inv_, sizeof(rp_inv_));
     std::memcpy(c + 20, rp_last_, sizeof(rp_last_));
@@ -11198,7 +11222,7 @@ void VulkanBackend::UpscalePass(Target& rt, Target* ds) {
     }();
     const float near_z = 0.05f, far_z = 4096.0f;
     const bool kept = ds->rt_depth.img && ds->rt_depth_frame == presents_ + 1;
-    float c[36] = {1.0f / rt.w, 1.0f / rt.h, 0.5774f, float(rt.w) / float(rt.h),
+    float c[36] = {1.0f / rt.w, 1.0f / rt.h, ViewTy(), float(rt.w) / float(rt.h),
                    rp_ok_ ? 1.0f : 0.0f, 0, kept ? 1.0f : 0.0f, float(test)};
     std::memcpy(c + 8, rp_inv_, sizeof(rp_inv_));
     std::memcpy(c + 20, rp_last_, sizeof(rp_last_));
@@ -11236,7 +11260,7 @@ void VulkanBackend::UpscalePass(Target& rt, Target* ds) {
     auto now = std::chrono::steady_clock::now();
     d.frame_ms = up_frame_ == presents_ ? float(std::clamp(std::chrono::duration<double, std::milli>(now - up_time_).count(), 1.0, 100.0)) : 16.7f;
     up_time_ = now;
-    d.near_z = near_z, d.far_z = far_z, d.fov_y = 2.0f * std::atan(0.5774f);
+    d.near_z = near_z, d.far_z = far_z, d.fov_y = 2.0f * std::atan(ViewTy());
     d.reset = up_frame_ != presents_ || !rp_ok_;
     const bool ok = dlss ? dlss_.Dispatch(d, dw, dhh, quality) : fsr_.Dispatch(d, dw, dhh);
     dirty_ = true;
@@ -11287,7 +11311,7 @@ void VulkanBackend::TaaPass(Target& rt, Target* ds) {
     }();
     const bool kept = ds->rt_depth.img && ds->rt_depth_frame == presents_ + 1;
     const bool last = rt.taa_frame == presents_ && rp_ok_;
-    float c[32] = {1.0f / rt.w, 1.0f / rt.h, 0.5774f, float(rt.w) / float(rt.h),
+    float c[32] = {1.0f / rt.w, 1.0f / rt.h, ViewTy(), float(rt.w) / float(rt.h),
                    last ? 1.0f : 0.0f, 0.1f, kept ? 1.0f : 0.0f, float(test)};
     std::memcpy(c + 8, rp_inv_, sizeof(rp_inv_));
     std::memcpy(c + 20, rp_last_, sizeof(rp_last_));
@@ -11330,7 +11354,7 @@ void VulkanBackend::MotionBlurPass(Target& rt, Target* ds) {
     const RtCam* cam = nullptr;
     for (const auto& [h, c] : rt_cams_)
         if (!cam || c.tris > cam->tris) cam = &c;
-    const float ty = 0.5774f, aspect = float(rt.w) / float(rt.h);
+    const float ty = ViewTy(), aspect = float(rt.w) / float(rt.h);
     const float scale[3] = {ty * aspect, ty, 1};
     float m[3][4];
     for (int r = 0; r < 3; r++)

@@ -30,6 +30,7 @@
 #include "core/input.h"
 #include "core/log.h"
 #include "kernel/kernel.h"
+#include "kernel/memory.h"
 #include "xdk/hle.h"
 
 namespace {
@@ -189,6 +190,22 @@ int PlayerOf(uint32_t obj) {
     int p = kernel::G<int8_t>(actor + kPlayerIndex);
     return p >= 0 && p < 4 ? p : -1;
 }
+
+bool Mapped(uint32_t va, uint32_t n) { return va >= 0x10000 && mem::IsCommitted(va) && mem::IsCommitted(va + n - 1); }
+
+// the weapon player i holds right now, read from its object (0x1F6654: named, but freed, as a match ends or a player
+// is made again): its index, or -1 with no object to read. Unarmed: the fists (0, 1), a weapon with no model, an
+// index off the table
+int HeldNow(int i) {
+    const uint32_t obj = R32(0x1F6654 + 4 * uint32_t(i));
+    if (obj < 0x10000 || (obj & 0x7FFFFFFF) >= 0x08000000 || !Mapped(obj, 0xC0)) return -1;
+    const uint32_t actor = R32(obj + kActor), state = R32(obj + kWeaponState);
+    if (!Mapped(actor, kPlayerIndex + 1) || !Mapped(state, kWeaponIndex + 2)) return -1;
+    return kernel::G<int8_t>(state + kWeaponIndex);
+}
+bool Unarmed(int idx) {
+    return idx <= 1 || idx >= 0x73 || !R32(kWeapons + uint32_t(idx) * kWeaponSize + 0xDC);
+}
 }  // namespace
 
 namespace nf {
@@ -203,6 +220,14 @@ void AimDownSights(uint32_t count) {
         if (Test() && i == 0) l = (frame / 240) % 2 ? 1.0f : 0.0f;
         if (WeaponsTest() && i == 0) l = 1.0f;
         if (i == 0 && sight_tuner && !p.scoped) l = 1.0f;  // the sight tuner holds the aim
+        // what is in hand is read now, not as last frame's weapon update left it: a gun just put away must not still
+        // be aimed (and nothing is, with no player to aim for)
+        const int held_now = HeldNow(int(i));
+        if (held_now < 0) {
+            p.aiming = p.held = false;
+            continue;
+        }
+        p.unarmed = Unarmed(held_now);
         if (p.unarmed) {  // fists: no aim of any kind (neither ours nor the game's manual aim and its crosshair)
             p.aiming = p.held = false;
             SetF(c + kAimSlot, 0);
@@ -286,7 +311,7 @@ X86_FUNC(sub_000BA8F0) {  // a player's weapon update (cdecl: the object)
         p.scoped = (R32(Weapon(obj) + kWeaponFlags) & kScoped) || (idx >= 52 && idx <= 56) || idx == kDualKowloon;
         // the fists: no weapon held (the index below 1), the fists' own entry (1, the weapon bar's Unarmed: it has a
         // model, so aiming raised and zoomed nothing), or one whose entry has no model (+0xDC) to raise
-        p.unarmed = idx <= 1 || !R32(Weapon(obj) + 0xDC);
+        p.unarmed = Unarmed(idx);
         static int said = 0;
         if (p.unarmed && said < 4 && (said++, true))
             LOGR("nightfire: aim: player %d has weapon %d in hand: no model, taken as the fists (no aiming)", i + 1, idx);
@@ -302,6 +327,7 @@ X86_FUNC(sub_000B7190) {  // a player's zoom eased (cdecl: the object)
     if (i >= 0) {
         Player& p = g_players[i];
         uint32_t actor = R32(obj + kActor);
+        if (p.unarmed) p.aiming = false;  // no zoom for hands, whatever else asked for it
         if (p.aiming) {
             const Sight sight = SightOf(kernel::G<int8_t>(R32(obj + kWeaponState) + kWeaponIndex));
             // iron sights zoom by the setting (More Settings' Aim Zoom, nf::ads_zoom), an optic by its own amount

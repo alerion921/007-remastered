@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('nf', {
     open: target => ipcRenderer.send('open', target),
     loadSettings: () => ipcRenderer.invoke('settings:load'),
     saveSettings: patch => ipcRenderer.invoke('settings:save', patch),
+    laptopGet: () => ipcRenderer.invoke('laptop:get'),
+    laptopSet: on => ipcRenderer.invoke('laptop:set', on),
     textureInfo: () => ipcRenderer.invoke('textures:info'),
     makeTextures: opts => ipcRenderer.invoke('textures:run', opts),
     stopTextures: () => ipcRenderer.invoke('textures:cancel'),

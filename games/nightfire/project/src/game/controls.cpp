@@ -191,6 +191,7 @@ X86_FUNC(sub_000DE720) {
         nf::AimDownSights(count), nf::AimFireTest(ctx), nf::LanFrame(ctx), nf::ModernMenuFrame(ctx);
         nf::PhotoFrame(ctx), nf::QuickFrame(ctx);  // photo mode, the quick restart key, Discord's presence
         gpu::SetAiming(nf::AimingDownSights());  // depth of field's focus blurs more while aiming
+        gpu::SetViewFovMeasured(true);           // a scope zooms the camera: the passes (water) read its real angle
     }
     if (players == kControls) {
         static const bool trace = std::getenv("NF_MENU_TRACE") != nullptr;

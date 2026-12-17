@@ -517,7 +517,10 @@ void Quit() {
 }
 void OpenGameWindow(bool apply) { SendMessageW(g_hwnd, kOpenWindow, apply, 0); }
 
-bool Paused() { return !netplay::Active() && Get().pause_unfocused && !g_active && g_hwnd && IsWindowVisible(g_hwnd); }
+bool Paused() {
+    if (kGame.online && kGame.online()) return false;
+    return !netplay::Active() && Get().pause_unfocused && !g_active && g_hwnd && IsWindowVisible(g_hwnd);
+}
 
 }  // namespace app
 

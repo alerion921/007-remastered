@@ -396,5 +396,6 @@ const app::GameInfo app::kGame = {
     .vulkan_only = true,                  // the styles and effects are Vulkan's: no Renderer choice
     .settings_window = false,             // no F1 window: the settings are in the game's menus and the launcher
     .view_turn = nf::ViewTurn,            // smooth turning's in-between frames (src/game/mouse.cpp)
+    .online = nf::NetOn,                  // a LAN or online match: not stopped by the window losing focus
     .touch_buttons = TouchButtons(),      // Android's on-screen controls
 };

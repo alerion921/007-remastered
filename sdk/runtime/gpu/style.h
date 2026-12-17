@@ -254,6 +254,10 @@ void SetRayTracingSupported(bool on);
 // the player aims down the sights (the game's thread, each frame): depth of field's focus blurs more
 bool Aiming();
 void SetAiming(bool on);
+// the title zooms its camera (a scope, aiming down the sights): the screen-space passes (water, reflections, ambient
+// occlusion, shadows) take the view's vertical angle from the level's camera, not an assumed 60 degrees
+bool ViewFovMeasured();
+void SetViewFovMeasured(bool on);
 // the game's lights (the game's thread, each frame): in its world's units, the frame's camera's world; lifetime 0 a
 // light placed in the level, else a passing one (a muzzle flash)
 struct SceneLight {

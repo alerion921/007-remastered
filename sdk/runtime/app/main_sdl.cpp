@@ -435,6 +435,7 @@ void OpenGameWindow(bool apply) {
 }
 
 bool Paused() {
+    if (kGame.online && kGame.online()) return false;
     if (g_background && !netplay::Active()) return true;
     return !netplay::Active() && Get().pause_unfocused && !g_active && g_window &&
            !(SDL_GetWindowFlags(g_window) & SDL_WINDOW_HIDDEN);

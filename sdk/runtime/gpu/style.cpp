@@ -31,6 +31,7 @@ std::vector<StylePreset> g_presets;
 std::atomic<bool> g_vulkan{false};
 std::atomic<bool> g_ray_tracing{false};
 std::atomic<bool> g_aiming{false};
+std::atomic<bool> g_fov_measured{false};
 std::filesystem::file_time_type g_file_time{};  // graphics.toml as last read or written
 std::chrono::steady_clock::time_point g_checked;
 
@@ -462,6 +463,8 @@ bool RayTracingSupported() { return g_ray_tracing.load(); }
 void SetRayTracingSupported(bool on) { g_ray_tracing = on; }
 bool Aiming() { return g_aiming.load(std::memory_order_relaxed); }
 void SetAiming(bool on) { g_aiming.store(on, std::memory_order_relaxed); }
+bool ViewFovMeasured() { return g_fov_measured.load(std::memory_order_relaxed); }
+void SetViewFovMeasured(bool on) { g_fov_measured.store(on, std::memory_order_relaxed); }
 
 namespace {
 std::mutex g_lights_lock;

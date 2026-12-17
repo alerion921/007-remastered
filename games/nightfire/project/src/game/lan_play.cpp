@@ -153,7 +153,7 @@ struct Past {
 };
 std::map<uint8_t, std::deque<Past>> g_past;  // by the player's index, a bot's by its slot; under g_lock
 constexpr int64_t kPastKeep = 1500;
-constexpr int64_t kTimeout = 5000;       // ms without a packet: a client gone
+constexpr int64_t kTimeout = 10000;      // ms without a packet: a client gone (a Wi-Fi hiccup or a long load is not)
 
 struct Body {
     float pos[3], yaw;
@@ -239,15 +239,19 @@ std::map<int, std::vector<Named>> g_infos;  // the host's: each client's
 std::vector<Named> g_lobby;
 nf::slots::Snapshot g_seats;
 bool g_full = false, g_removed = false;
-// a client: the host left (its goodbye, kBye, or 8 s without a packet from it after joining): no joining again (a host
+// a client: the host left (its goodbye, kBye, or 15 s without a packet from it after joining): no joining again (a host
 // started anew would take this copy in as a ghost), the match ended, back to the main menu (LanFrame)
 std::atomic<bool> g_host_left{false};
 bool g_was_joined = false, g_left_handled = false;
-constexpr int64_t kHostGone = 8000;
+constexpr int64_t kHostGone = 15000;
+constexpr int64_t kRejoin = 5000;  // a client hearing nothing from the host this long asks to join again
 uint8_t g_settings[kSettingsSize];
 bool g_have_settings = false;
 bool g_movement = false;  // host rule under g_lock; clients never write their preference into it
 uint32_t g_seen_starts = 0;  // a client's: the host's start count when it came to the lobby
+// a client's: the list a start came with is the match's until it is built (the host's later lists have its bots gone from
+// them, as they are made in the match): the lobby is not replaced before this time
+int64_t g_lobby_hold = 0;
 uint32_t g_starts = 0;                    // the host's count of matches started from the lobby
 // Ready in the lobby: a client's players mark themselves ready (A there); the host sees who is. The bits go in a tagged
 // block after a packet's names (kInfo: this copy's players' bits; kLobby: one bit for each entry of the lobby's list),
@@ -267,7 +271,12 @@ bool g_bot_cfg_saved = false;
 // else stays in the lobby with the last applied settings and bot list.
 bool g_shared_lobby = false, g_editing_match = false, g_setup_focused = false;
 uint32_t g_host_character = 0, g_host_team = 1, g_preferred_bots = 0;
-bool g_launching = false;  // the host's A: the match loads (its bot setup is the match's, not restored)
+std::atomic<bool> g_launching{false};  // the host's A: the match loads (its bot setup is the match's, not restored)
+// while it loads the lobby's list and its seats are the ones that were agreed (all ready): a PC joining or leaving then
+// does not change the bots made here from what the other copies make from the list they were sent with the start
+size_t g_launch_people = 0;
+int64_t g_launch_at = 0;
+constexpr int64_t kLaunchGiveUp = 120000;  // a start that never loaded a match is called off after this long
 // the match's players and bots made (0xA25F0's first call); the game calls it again as the match ends (before the
 // debriefing) and on a replay: those keep them. Cleared as the lobby opens
 bool g_match_built = false;
@@ -277,6 +286,7 @@ std::atomic<bool> g_quit{false};
 std::thread g_thread;
 std::deque<Event> g_events_in, g_events_out;  // to apply on the game's thread; to send
 std::map<uint32_t, bool> g_events_seen;       // origin << 24 | id
+std::deque<uint32_t> g_events_order;          // the same keys as they came: the oldest is the one forgotten first
 uint32_t g_event_id = 0;
 // joining a running match: the host's roster (its lobby at the match's start; a late player in an AI bot's place)
 std::vector<Named> g_roster;           // the host's, and as a client last heard it
@@ -351,7 +361,7 @@ void SendHeld() {
 }
 
 void Send(const sockaddr_in& to, uint8_t type, const std::vector<Entry>& entries, uint32_t time) {
-    char buf[1200];
+    char buf[sizeof(Header) + 40 * sizeof(Entry)];  // (40 entries are more than 1200 bytes)
     Header h{kMagic, type, uint8_t(g_me.load() < 0 ? 0 : g_me.load()), uint8_t(std::min<size_t>(entries.size(), 40)),
              0, time};
     std::memcpy(buf, &h, sizeof h);
@@ -430,7 +440,8 @@ std::vector<Named> HostBots(size_t others) {
     if (!g_bot_cfg_saved) return bots;
     // Reserve a seat even for clients still picking names. Count all local
     // players too, so a guest on the host cannot overflow another PC's six slots.
-    const size_t people = std::max(ConnectedPlayers(), std::max<size_t>(1, g_local_names.size()) + others);
+    const size_t mine = std::max<size_t>(1, g_local_names.size()) + others;
+    const size_t people = std::max(g_launching ? g_launch_people : ConnectedPlayers(), mine);
     const size_t want = g_bot_cfg[1], room = nf::slots::BotLimit(int(people));
     for (size_t i = 0; i < std::min(want, room); i++) {
         const uint8_t* rec = g_bot_cfg + 2 + i * 0x12;
@@ -518,7 +529,8 @@ Readiness HostReadiness() {
 }
 
 void SendLobby() {
-    g_lobby = LobbyList();
+    if (g_launching && Now() - g_launch_at > kLaunchGiveUp) g_launching = false;
+    if (!g_launching) g_lobby = LobbyList();
     std::vector<uint8_t> body(kSettingsSize + 4);
     std::memcpy(body.data(), g_settings, kSettingsSize);
     std::memcpy(body.data() + kSettingsSize, &g_starts, 4);
@@ -576,6 +588,7 @@ void Receive() {
             // Windows: an earlier send's "port unreachable" comes back as WSAECONNRESET on the next read; it is not
             // this read's datagram (SIO_UDP_CONNRESET is also off): skipped, not taken as the end of what waits
             if (e == WSAECONNRESET) continue;
+            if (e == WSAEMSGSIZE) continue;  // too big for this game's packets: that datagram is gone, what follows is read
             static int said = 0;
             if (e != WSAEWOULDBLOCK && said++ < 5) LOGR("nightfire: LAN: receive error %d", e);
             return;
@@ -644,7 +657,10 @@ void Receive() {
                 g_full = h.type == kFull;
                 g_removed = h.type == kRemoved;
                 if (g_removed) {
+                    if (g_match_built) nf::ShowNotice("Removed by the host", "Returning to the main menu.", 6000);
                     g_me = -1;
+                    g_events_out.clear();
+                    g_unacked.clear();
                     g_my_ready = 0;
                     g_lobby_ready = 0;
                     g_seats = {};
@@ -660,11 +676,21 @@ void Receive() {
             Event e;
             std::memcpy(&e, buf + sizeof h, sizeof e);
             std::lock_guard<std::mutex> lock(g_lock);
+            // only the other end of this session sends events: the host's clients as themselves, and the host to a
+            // client (a stray packet or another seat's origin must not hit or kill a player)
+            if (g_host) {
+                bool known = false;
+                for (auto& [id, c] : g_clients) known |= Same(c.addr, from) && id == int(e.origin);
+                if (!known) continue;
+            } else if (g_removed || g_me.load() < 0 || !Same(from, g_host_addr)) {
+                continue;
+            }
             uint32_t key = KeyOf(e);
             SendRaw(from, kAck, &key, sizeof key, 1);  // every copy of it: the one acknowledged may be lost
             if (g_events_seen.count(key)) continue;
             g_events_seen[key] = true;
-            if (g_events_seen.size() > 4096) g_events_seen.erase(g_events_seen.begin());
+            g_events_order.push_back(key);
+            if (g_events_order.size() > 4096) g_events_seen.erase(g_events_order.front()), g_events_order.pop_front();
             if (g_host) g_events_out.push_back(e);  // to the other clients too
             g_events_in.push_back(e);
             continue;
@@ -741,13 +767,15 @@ void Receive() {
                 }
                 g_heard_host = Now();
                 std::memcpy(g_settings, p, kSettingsSize);
+                const uint32_t starts_was = g_starts;
                 std::memcpy(&g_starts, p + kSettingsSize, 4);
+                if (g_have_settings && g_starts != starts_was) g_lobby_hold = Now() + 45000;
                 // A client admitted after waiting for a full lobby may first
                 // hear an old start. Wait for its actual place in the live
                 // roster before joining that match.
                 if (!g_have_settings) g_seen_starts = g_starts;
                 g_have_settings = true;
-                g_lobby = names;
+                if (Now() >= g_lobby_hold) g_lobby = names;
                 if (!g_seats.sequence) g_seats.seats = AssignSlots();  // previous hosts sent names only
             }
             continue;
@@ -781,6 +809,12 @@ void Receive() {
                     while (g_clients.count(peer)) peer++;
                     LOGR("nightfire: LAN: client %d joined (%s:%u)", peer, inet_ntoa(from.sin_addr), ntohs(from.sin_port));
                     g_clients[peer] = {from, now};
+                    // a peer id is reused: the events of the client that had it must not make the new one's look repeated
+                    for (auto it = g_events_seen.begin(); it != g_events_seen.end();)
+                        it = (it->first >> 24) == uint32_t(peer) ? g_events_seen.erase(it) : std::next(it);
+                    g_events_order.erase(std::remove_if(g_events_order.begin(), g_events_order.end(),
+                                                        [&](uint32_t k) { return (k >> 24) == uint32_t(peer); }),
+                                         g_events_order.end());
                 } else {
                     g_clients[peer].heard = now;
                 }
@@ -798,6 +832,7 @@ void Receive() {
                 Send(from, kPong, {e}, h.time);
             } else if (h.type == kState) {
                 for (Entry e : es) {
+                    if (e.local >= 4) continue;  // a client sends its players (0-3), never bots
                     // the client's own time (the host's clock as it keeps it), unless it is far off
                     const int64_t t = int64_t(e.time);
                     e.peer = uint8_t(peer), e.time = uint32_t(t > now + 50 || t < now - 2000 ? now : t);
@@ -813,6 +848,7 @@ void Receive() {
                 g_me = h.peer;
                 g_was_joined = true;
                 g_have_settings = false;
+                g_lobby_hold = 0;
                 g_full = g_removed = false;
                 g_offset = int64_t(h.time) - now;
                 LOGR("nightfire: LAN: joined the host as client %d", h.peer);
@@ -852,7 +888,8 @@ void Loop() {
             if (g_host) {
                 for (auto it = g_clients.begin(); it != g_clients.end();) {
                     if (now - it->second.heard > kTimeout) {
-                        LOGR("nightfire: LAN: client %d left", it->first);
+                        if (it->second.heard <= -1000000) LOGR("nightfire: LAN: client %d left (it said goodbye)", it->first);
+                        else LOGR("nightfire: LAN: client %d left (nothing from it for %lld ms)", it->first, (long long)(now - it->second.heard));
                         for (auto l = g_latest.begin(); l != g_latest.end();)
                             l = (l->first >> 8) == it->first ? g_latest.erase(l) : std::next(l);
                         g_peer_ready.erase(it->first);
@@ -883,12 +920,14 @@ void Loop() {
                 for (auto& [k, e] : g_latest) all.push_back(e);
                 for (auto& [id, c] : g_clients) Send(c.addr, kSnap, all, uint32_t(now));
             } else if (g_was_joined && !g_host_left && now - g_heard_host > kHostGone) {
-                HostLeft("nothing from the host for 8 s");
+                HostLeft("nothing from the host for 15 s");
             } else if (g_host_left) {
                 // gone: nothing sent to it
-            } else if (g_me.load() >= 0 && now - g_heard_host > 2000) {
-                LOGR("nightfire: LAN: nothing from the host for 2 s: joining again");
+            } else if (g_me.load() >= 0 && now - g_heard_host > kRejoin) {
+                LOGR("nightfire: LAN: nothing from the host for %lld ms: joining again", (long long)(now - g_heard_host));
                 g_me = -1;
+                g_events_out.clear();  // made under the id this copy had: too old when they would reach the host
+                g_unacked.clear();
                 g_my_ready = 0;
                 g_lobby_ready = 0;
                 g_seats = {};
@@ -943,8 +982,9 @@ bool Begin(bool host, uint32_t ip, uint16_t port) {
         g_in_match = false;
         g_have_settings = false, g_starts = 0, g_heard_host = Now();
         g_roster.clear(), g_roster_applied.clear(), g_roster_pending = false, g_idle_since = g_clock_sample = -1;
-        g_roster_heard = -100000, g_late_start = false, g_joined_id = ~0u;
-        g_events_in.clear(), g_events_out.clear(), g_events_seen.clear(), g_unacked.clear();
+        g_roster_heard = -100000, g_late_start = false, g_joined_id = ~0u, g_lobby_hold = 0;
+        g_events_in.clear(), g_events_out.clear(), g_events_seen.clear(), g_events_order.clear(), g_unacked.clear();
+        g_event_id = uint32_t(Now()) & 0xFFFFFF;  // a new copy's events do not start where the last one's did
         char name[64] = {};
 #ifdef _WIN32
         DWORD n = sizeof name;
@@ -1008,12 +1048,21 @@ bool Begin(bool host, uint32_t ip, uint16_t port) {
     return true;
 }
 
+void ClearPending();  // (below, with the combat code)
 void End() {
     if (!g_on) return;
     g_quit = true;
     if (g_thread.joinable()) g_thread.join();
     g_on = false, g_host = false, g_me = -1;
     g_ready = false;
+    {  // nothing of the match is kept: its objects are gone and its players are no more
+        std::lock_guard<std::mutex> lock(g_lock);
+        g_in_match = g_match_built = false;
+        g_slot_of.clear(), g_remotes.clear(), g_latest.clear(), g_past.clear();
+        g_roster.clear(), g_roster_applied.clear();
+        g_events_in.clear(), g_events_out.clear(), g_unacked.clear();
+        ClearPending();
+    }
     LOGR("nightfire: LAN: session ended");
 }
 
@@ -1456,8 +1505,10 @@ void RosterFrame(bool in_match) {
         if (!said) said = true, LOGR("nightfire: LAN: the match's clock set to the host's (%.0f of %.0f s)", played, g_clock[1]);
         SetF(kPlayed, played), SetF(kLimit, g_clock[1]);
     }
-    if (g_roster.size() != g_roster_applied.size()) return;
-    for (size_t i = 0; i < g_roster.size(); i++) {
+    // the lists can differ in length (a seat made or dropped since the match's start): the places both have are moved
+    // and the host's is taken as the one this copy follows from here, as a return here would leave it as it was for good
+    const size_t common = std::min(g_roster.size(), g_roster_applied.size());
+    for (size_t i = 0; i < common; i++) {
         uint16_t was = key(g_roster_applied[i]), now = key(g_roster[i]);
         if (was == now || g_roster[i].peer == g_me.load() || g_slot_of.count(now)) continue;
         auto it = g_slot_of.find(was);
@@ -1720,6 +1771,9 @@ void LanFrame(X86Context& ctx) {
 }
 }  // namespace nf
 
+namespace {
+void ClearPending();
+}
 X86_EXTERN_FUNC(__imp__sub_000A25F0);
 X86_FUNC(sub_000A25F0) {  // a multiplayer match starts: the bots are the other copies' players
     Start();
@@ -1733,6 +1787,13 @@ X86_FUNC(sub_000A25F0) {  // a multiplayer match starts: the bots are the other 
     if (g_on) {
         std::lock_guard<std::mutex> lock(g_lock);
         g_slot_of.clear();
+        // the last match's remote players' states and hits not yet applied are not this match's
+        for (auto& [key, r] : g_remotes) {
+            r.samples.clear();
+            r.drawn = false;
+            std::fill(std::begin(r.err), std::end(r.err), 0.0f);
+        }
+        ClearPending();
         std::fill_n(g_reported_player, kMostBots, -1);
         int n = 0;
         std::vector<Named> others = g_late_start ? RosterOthers() : Remotes();
@@ -1765,7 +1826,7 @@ X86_FUNC(sub_000A25F0) {  // a multiplayer match starts: the bots are the other 
         // slot, or waits for the next match (Roster's join, which looks for a slot with an object)
         g_launching = false, g_bot_cfg_saved = false, g_match_built = true;
         if (g_host) g_roster = g_lobby, g_roster_id = g_starts, g_clock_sample = g_idle_since = -1;  // for those joining it later
-        else g_roster_applied = g_late_start ? g_roster : g_lobby, g_joined_id = g_late_start ? g_roster_id : g_starts;
+        else g_roster_applied = g_late_start ? g_roster : g_lobby, g_joined_id = g_late_start ? g_roster_id : g_starts, g_lobby_hold = 0;
         kernel::G<uint8_t>(kOwnBots) = 1;
         kernel::G<uint8_t>(kBotCount) = uint8_t(n);
         W32(kBots, uint32_t(n));
@@ -2345,7 +2406,7 @@ X86_FUNC(sub_000891E0) {  // the summary page's messages (player, ?, ?, message,
             std::lock_guard<std::mutex> lock(g_lock);
             if (g_me >= 0 && player < 4 && kernel::G<uint8_t>(kJoined + player * kJoinSize)) {
                 g_my_ready ^= 1u << player;
-                g_send_now = true, g_refill = player + 1;
+                g_send_now = true;  // (no refill: the page's lists show no ready state, its help line follows each frame)
                 LOGR("nightfire: LAN lobby: a client's player %u is %s", player + 1, (g_my_ready >> player & 1) ? "ready" : "not ready");
             }
             ctx.eax = 1;
@@ -2362,11 +2423,15 @@ X86_FUNC(sub_000891E0) {  // the summary page's messages (player, ?, ?, message,
                 ctx.esp += 4;
                 return;
             }
+            g_launch_people = ConnectedPlayers();
+            g_lobby = LobbyList();  // the list the start goes out with, and the match is made from
+            g_launch_at = Now();
+            g_launching = true;
             g_starts++;
             g_seen_starts = g_starts;
             g_peer_ready.clear();  // ready again for the next match
         }
-        g_send_now = true, g_launching = true;
+        g_send_now = true;
         LOGR("nightfire: LAN lobby: the host starts the match (map %08X)", R32(0x260040));
     }
     __imp__sub_000891E0(ctx, base);
@@ -2491,9 +2556,22 @@ X86_FUNC(sub_000873B0) {  // the scenario list's messages
 // a page change (0x92C40, cdecl: the player's menu context, 0x44 to a page, the page, 0): a client's join page goes on
 // to the lobby, not the scenario list (0x87D07; only the host chooses)
 // ---- the host gone (a client): its match ended by its clock, then back to the main menu and the session ended
+// ---- and this copy gone from the match (Quit from the pause menu): the session ended, the host told
 void nf::HostLeftFrame(X86Context& ctx) {
-    if (!g_on || g_host || !g_host_left || g_left_handled) return;
+    if (!g_on) return;
     const uint32_t page = nf::MenuUp() ? nf::FrontPage() : 0;
+    // The main menu with a match made: this copy left it. Its session stops here (kBye: the others give its place up
+    // at once, not after a timeout) and nothing of the match is read once its world is gone.
+    if (page == kMainMenu && (g_match_built || g_in_match) && !app::LocalTest()) {
+        g_in_match = false;
+        g_match_built = false;
+        LOGR("nightfire: LAN: this copy left the match: the session ends");
+        nf::NetStop();
+        return;
+    }
+    // a client put out of the running match by the host (LanKick) goes on as the host leaving does: the match ends here
+    const bool removed = !g_host && g_removed && g_match_built;
+    if (g_host || g_left_handled || (!g_host_left && !removed)) return;
     if (page && page != 0x4000004B) {  // a menu (the debriefing, the lobby; not the pause menu over the match)
         g_left_handled = true;
         g_in_match = false;
@@ -2517,7 +2595,9 @@ void nf::HostLeftFrame(X86Context& ctx) {
 // world (hit, killed, the clock running) as a split screen player in the pause menu is, and nothing drifts apart
 X86_EXTERN_FUNC(__imp__sub_0006AFB0);
 X86_FUNC(sub_0006AFB0) {
-    if (g_on && g_in_match && kernel::G<int16_t>(ctx.esp + 4) == -1) {
+    // (a window of seconds, not MatchOn's one: once the world has really stopped nothing runs to renew it, and a
+    // hitch while the pause menu opens would leave this copy frozen for good while the others play on)
+    if (g_on && (g_in_match || Now() - g_match_seen.load() < 10000) && kernel::G<int16_t>(ctx.esp + 4) == -1) {
         ctx.eax = 0;
         ctx.esp += 4;
         return;
@@ -2586,6 +2666,7 @@ struct Pending {
     uint8_t node[0x40];
 };
 std::map<uint32_t, std::vector<Pending>> g_pending;
+void ClearPending() { g_pending.clear(); }
 
 // a stand-in projectile for a shooter (one each, made once)
 uint32_t StandIn(uint32_t shooter, uint32_t weapon_entry) {
@@ -2609,11 +2690,14 @@ uint32_t WeaponEntry(uint32_t obj) {
     return 0x18CFA0 + uint32_t(std::max(0, idx)) * 0x10C;
 }
 
+// a character object that is still alive (as a match ends, the score slots name freed objects for a while), else 0
+uint32_t Live(uint32_t obj) { return obj && Mapped(obj, 0x100) && ActorOf(obj) ? obj : 0; }
+
 // the object of a player (peer, local) in this copy's match: ours, or its puppet
 uint32_t ObjectOf(uint8_t peer, uint8_t local) {
-    if (peer == g_me.load()) return local < 10 ? SlotObject(local) : 0;
+    if (peer == g_me.load()) return local < 10 ? Live(SlotObject(local)) : 0;
     auto it = g_slot_of.find(uint16_t(peer << 8 | local));
-    return it == g_slot_of.end() ? 0 : SlotObject(it->second);
+    return it == g_slot_of.end() || it->second < 0 || it->second >= 10 ? 0 : Live(SlotObject(it->second));
 }
 // a score slot's player (peer, local), false if none
 // the host's clock at which we draw a victim's puppet now (what a shot of ours at it was aimed at); now when none
@@ -2640,8 +2724,11 @@ bool WhoIs(int slot, uint8_t& peer, uint8_t& local) {
 }
 
 void Queue(Event e) {  // ours: applied here as well when it is for this copy (the host's own, a client's to itself)
-    e.origin = uint8_t(std::max(0, g_me.load())), e.id = ++g_event_id, e.time = uint32_t(Now() + g_offset.load());
+    const int me = g_me.load();
+    if (me < 0) return;  // not seated: the host would take its origin for the host's own
+    e.origin = uint8_t(me), e.id = ++g_event_id, e.time = uint32_t(Now() + g_offset.load());
     std::lock_guard<std::mutex> lock(g_lock);
+    if (g_events_out.size() >= 256) g_events_out.erase(g_events_out.begin());  // nothing is sending: the newest are kept
     g_events_out.push_back(e);
 }
 
@@ -2680,8 +2767,9 @@ void KillPuppet(X86Context& ctx, uint32_t obj, int slot) {
         return;
     }
     uint32_t actor = R32(h + 4);
-    if (!actor || GetF(actor + 0x90) <= 0) {
-        LOGR("nightfire: LAN: puppet slot %d: actor %08X health %.1f", slot, actor, actor ? GetF(actor + 0x90) : 0.0f);
+    if (!actor || !Mapped(actor, 0x100) || GetF(actor + 0x90) <= 0) {
+        LOGR("nightfire: LAN: puppet slot %d: actor %08X health %.1f", slot, actor,
+             actor && Mapped(actor, 0x100) ? GetF(actor + 0x90) : 0.0f);
         return;
     }
     SetF(actor + 0x90, 0);
@@ -2808,7 +2896,7 @@ void ApplyEvents(X86Context& ctx) {
             if (made) MuzzleFlash(ctx, shooter, entry, vec);
             static const char* flash_shots = std::getenv("NF_FLASH_SHOTS");  // diagnostic: a picture of each flash
             static int flashes = 0;
-            uint32_t me = SlotObject(0);
+            uint32_t me = Live(SlotObject(0));
             float dx = me ? GetF(me + kPos) - GetF(shooter + kPos) : 99, dz = me ? GetF(me + kPos + 8) - GetF(shooter + kPos + 8) : 99;
             if (made && flash_shots && flashes < 8 && dx * dx + dz * dz < 100)  // the shooter within 10 m
                 if (FILE* sf = std::fopen("shot", "w"))
@@ -2873,6 +2961,7 @@ void HitBot(X86Context& ctx, uint32_t obj) {
             if (!node) continue;
             std::memcpy(kernel::HostPtr(node + 8), p.node, 0x40);
             uint32_t actor = R32(h + 4);
+            if (!Mapped(actor, 0x100)) continue;
             float before = GetF(actor + 0x90);
             kernel::CallGuest(ctx, 0x3D900, {h, node, 0x3F800000});
             float after = GetF(actor + 0x90);

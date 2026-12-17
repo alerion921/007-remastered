@@ -530,6 +530,8 @@ struct GameInfo {
     // radians (yaw right, pitch up), and the tangent of half its vertical field of view; false when it does not
     // (menus, cutscenes, a controller)
     bool (*view_turn)(float& yaw, float& pitch, float& tan_half_fov) = nullptr;
+    // a title's own online match is running: the window losing focus must not stop it (the other players go on)
+    bool (*online)() = nullptr;
     // the on-screen touch buttons (Android); none, the console's face buttons, triggers, Start and Back
     std::vector<TouchButton> touch_buttons = {};
 };

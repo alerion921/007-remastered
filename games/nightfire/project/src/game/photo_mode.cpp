@@ -311,7 +311,7 @@ namespace nf {
 bool PhotoActive() { return g_state == kOn; }
 
 void PhotoEnter(X86Context&) {
-    if (g_state == kOff && Paused()) Enter(false);
+    if (g_state == kOff && Paused() && !NetOn()) Enter(false);  // (a network match goes on under it: no free camera)
 }
 
 // the pad hook (MenuMouse): the pad kept from the game while photo mode is on, and after it until let go
@@ -369,6 +369,10 @@ void PhotoFrame(X86Context& ctx) {
         return;
     }
     if (!pressed || g_release) return;
+    if (NetOn()) {  // the other PCs play on: nothing to pause or fly
+        LOGR("nightfire: photo mode: not in a network match");
+        return;
+    }
     if (Paused()) {
         Enter(false);
     } else if (!MenuUp() && PlayerFree()) {  // in play: paused first (Start), then on

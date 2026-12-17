@@ -250,6 +250,73 @@ function writeToml(file, table, header) {
     fs.renameSync(tmp, file);
 }
 
+// ---- laptop mode: the cheaper values of the settings the game has, the old ones kept to give back, and Windows told to
+// run the game on the high-performance graphics card (a laptop's integrated one is the usual cause of a low frame rate)
+const LAPTOP_FILE = () => path.join(app.getPath('userData'), 'laptop_mode.json');
+const off = v => typeof v === 'number' ? 0 : typeof v === 'boolean' ? false : 'off';
+const LAPTOP_SETTINGS = {
+    render_percent: v => Math.min(Number(v) || 100, 70),
+    fps_cap: v => (!v || v > 60 ? 60 : v),
+    msaa: off, anisotropic_filtering: off, fxaa: off, smaa: off, temporal_aa: off, ambient_occlusion: off, bloom: off,
+    light_shafts: off, atmospheric_fog: off, depth_of_field: off, motion_blur: off, world_textures: off,
+    low_latency: off, hdr: off, film_grain: off, sharpen: off, ray_tracing: off, reflections: off,
+};
+const LAPTOP_GRAPHICS = {
+    quality: () => 'low', quality_ao: off, quality_bloom: off, ray_tracing: off, rt_lighting: off, rt_gi: off,
+    rt_volumetric: off, reflections: off, floor_reflections: off, motion_blur: off, depth_of_field: off,
+    ambient_occlusion: off, bloom: off, materials: off, displacement: off, wall_displacement: off,
+    soft_particles: off, contact_shadows: off, effect_lights: off, relief_high: off, taa: off, shaft_strength: off,
+};
+function readLaptop() { try { return JSON.parse(fs.readFileSync(LAPTOP_FILE(), 'utf8')); } catch { return {}; } }
+function gpuPreference(g, on) {
+    if (!WINDOWS) return Promise.resolve();
+    const exe = path.join(playDir(g), g.exe + EXE);
+    const key = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
+    const args = on ? ['add', key, '/v', exe, '/t', 'REG_SZ', '/d', 'GpuPreference=2;', '/f'] : ['delete', key, '/v', exe, '/f'];
+    return new Promise(resolve => execFile('reg', args, { windowsHide: true }, () => resolve()));
+}
+ipcMain.handle('laptop:get', async () => {
+    const g = G();
+    return { on: !!readLaptop()[g.id], running: await gameRunning(g) };
+});
+ipcMain.handle('laptop:set', async (_, on) => {
+    const g = G();
+    if (await gameRunning(g)) return { ok: false, message: 'The game is running: close it first, or it writes its own settings over these.' };
+    const dir = playDir(g), all = readLaptop();
+    const fileS = path.join(dir, 'settings.toml'), fileG = path.join(dir, 'graphics.toml');
+    try {
+        if (on) {
+            const s = readToml(fileS);
+            if (!s) return { ok: false, message: 'Start the game once first, so it writes its settings.' };
+            const gr = readToml(fileG);
+            const saved = { settings: {}, graphics: {} };
+            for (const [key, fn] of Object.entries(LAPTOP_SETTINGS)) if (key in s) { saved.settings[key] = s[key]; s[key] = fn(s[key]); }
+            if (gr) for (const [key, fn] of Object.entries(LAPTOP_GRAPHICS)) if (key in gr) { saved.graphics[key] = gr[key]; gr[key] = fn(gr[key]); }
+            if (gr && 'preset' in gr) { saved.graphics.preset = gr.preset; gr.preset = ''; }  // "(Edited)", not a named look
+            writeToml(fileS, s);
+            if (gr) writeToml(fileG, gr, '# graphics styles (the game\'s Graphics Style settings; written by the launcher)');
+            all[g.id] = saved;
+        } else {
+            const saved = all[g.id];
+            if (saved) {
+                const s = readToml(fileS), gr = readToml(fileG);
+                // only a value still at laptop mode's is given back: what was changed since stays
+                if (s) { for (const [k, v] of Object.entries(saved.settings || {})) if (LAPTOP_SETTINGS[k] && s[k] === LAPTOP_SETTINGS[k](v)) s[k] = v; writeToml(fileS, s); }
+                if (gr) {
+                    for (const [k, v] of Object.entries(saved.graphics || {})) if ((k === 'preset' && gr[k] === '') || (LAPTOP_GRAPHICS[k] && gr[k] === LAPTOP_GRAPHICS[k](v))) gr[k] = v;
+                    writeToml(fileG, gr, '# graphics styles (the game\'s Graphics Style settings; written by the launcher)');
+                }
+            }
+            delete all[g.id];
+        }
+        fs.writeFileSync(LAPTOP_FILE(), JSON.stringify(all, null, 1));
+        await gpuPreference(g, on);
+        return { ok: true, message: on ? 'Laptop mode is on. Start the game.' : 'Laptop mode is off; your settings are back.' };
+    } catch (e) {
+        return { ok: false, message: e.message };
+    }
+});
+
 // the game in this launcher's play folder running (another copy elsewhere writes its own files)
 function gameRunning(g = G()) {
     const GAME_EXES = g.exes;
