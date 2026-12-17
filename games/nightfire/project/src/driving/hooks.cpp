@@ -29,6 +29,7 @@ bool MenuKeys() {
 // yet; +0xC the gun's style (the player's controller style)
 uint64_t NetStateHash() { return 0; }  // no LAN play in the driving levels
 bool NetOn() { return false; }
+void NetStop() {}
 bool PlayerFree() { return true; }  // default.xbe's questions (src/game/mouse.cpp)
 bool Zoomed() { return false; }
 float NetworkMouseScale() { return 1.0f; }

@@ -57,6 +57,7 @@ constexpr uint32_t kMsgRead = 0x34;        // the list's choice
 constexpr uint32_t kPauseLabel = 0x0200FC03;  // GetText answers it (src/game/pc_settings_page.cpp)
 constexpr uint32_t kPhotoLabel = 0x0200FC07;  // PHOTO MODE, the fifth (src/game/photo_mode.cpp)
 std::vector<uint8_t> g_av;                 // the front end's AV Options page records, for a level's file
+std::atomic<uint32_t> g_restart_label{0};  // the pause choices' second entry's text (RESTART), read from a level's file
 
 // bytes of each record by its opcode (the dword before the fields included); 0 ends the stream
 uint32_t RecordSize(uint32_t op) {
@@ -100,10 +101,13 @@ std::vector<uint8_t> PausePanel(const std::vector<uint8_t>& b) {
     return {};
 }
 
-// a level's file: SETTINGS after the pause choices' texts; false when the file has no pause page
-bool AddToPause(std::vector<uint8_t>& b) {
+// a level's file: SETTINGS after the pause choices' texts (PHOTO MODE too, not in a multiplayer match); false when the
+// file has no pause page
+bool AddToPause(std::vector<uint8_t>& b, bool multiplayer) {
     size_t page = 0, after = 0;
     bool in_list = false;
+    int texts = 0;
+    uint32_t restart = 0;
     for (size_t p = 4; p + 4 <= b.size();) {
         uint32_t op = Get32(b, p), n = RecordSize(op);
         if (!n) break;
@@ -117,13 +121,16 @@ bool AddToPause(std::vector<uint8_t>& b) {
                 Put16(b, p + 0x10, 200);
             }
         } else if (op == kOpAttr && in_list && b[p + 4] == kMsgAddText) {
+            if (++texts == 2) restart = Get32(b, p + 5);  // CONTINUE, RESTART, QUIT
             after = p + n;
         }
         p += n;
     }
     if (!page || !after) return false;
-    std::vector<uint8_t> entry(26);  // SETTINGS, PHOTO MODE
-    for (int i = 0; i < 2; i++) {
+    if (restart) g_restart_label = restart;
+    const int entries = multiplayer ? 1 : 2;  // SETTINGS, PHOTO MODE
+    std::vector<uint8_t> entry(13 * entries);
+    for (int i = 0; i < entries; i++) {
         Put32(entry, 13 * i, kOpAttr);
         entry[13 * i + 4] = kMsgAddText;
         Put32(entry, 13 * i + 5, i ? kPhotoLabel : kPauseLabel);
@@ -141,10 +148,12 @@ uint32_t GuestString(const char* s) {
 }
 
 // the menu file with our item, in guest memory; 0 when the stream has no main menu (another menu file)
-uint32_t Patch(uint32_t stream, uint32_t at);
+uint32_t Patch(uint32_t stream, uint32_t at, bool multiplayer);
 uint32_t Patched(uint32_t stream) {
     static uint32_t source = 0, made = 0, source_len = 0, source_hash = 0;
-    static std::unordered_map<uint64_t, uint32_t> copies;  // length and hash to the copy (0: none for that file)
+    static bool source_mp = false;
+    static std::unordered_map<uint64_t, uint32_t> copies;  // length, hash and multiplayer to the copy (0: none for that file)
+    const bool multiplayer = nf::MultiplayerMatch();  // a level's pause screen has no PHOTO MODE in one
     // the stream's length: its records to the end opcode
     uint32_t at = 4;  // a header dword first
     for (;;) {
@@ -160,16 +169,16 @@ uint32_t Patched(uint32_t stream) {
     uint32_t hash = 2166136261u;  // FNV-1a
     const uint8_t* bytes = static_cast<const uint8_t*>(kernel::HostPtr(stream));
     for (uint32_t i = 0; i < at; i++) hash = (hash ^ bytes[i]) * 16777619u;
-    if (stream == source && at == source_len && hash == source_hash) return made;
-    source = stream, source_len = at, source_hash = hash;
-    uint64_t key = uint64_t(at) << 32 | hash;
+    if (stream == source && at == source_len && hash == source_hash && multiplayer == source_mp) return made;
+    source = stream, source_len = at, source_hash = hash, source_mp = multiplayer;
+    uint64_t key = uint64_t(multiplayer) << 62 | uint64_t(at) << 32 | hash;
     if (auto c = copies.find(key); c != copies.end()) return made = c->second;
-    made = Patch(stream, at);
+    made = Patch(stream, at, multiplayer);
     if (made || !g_av.empty()) copies[key] = made;  // a level's file before the front end's is tried again
     return made;
 }
 
-uint32_t Patch(uint32_t stream, uint32_t at) {
+uint32_t Patch(uint32_t stream, uint32_t at, bool multiplayer) {
     uint32_t made = 0;
     std::vector<uint8_t> b(at);
     std::memcpy(b.data(), kernel::HostPtr(stream), at);
@@ -192,7 +201,7 @@ uint32_t Patch(uint32_t stream, uint32_t at) {
     }
     if (!page || !item[0] || !item[1] || !item[2] || !codenames_end) {
         // a level's file: the pause screen's entry, and the page before the file's end
-        if (g_av.empty() || !AddToPause(b)) return 0;
+        if (g_av.empty() || !AddToPause(b, multiplayer)) return 0;
         std::vector<std::vector<uint8_t>> pages = {nf::PcPage(g_av, RecordSize)};
         if (pages[0].empty()) return 0;
         for (auto& g : nf::GraphicsPages(g_av, RecordSize)) pages.push_back(std::move(g));
@@ -319,6 +328,7 @@ void Learn(uint32_t stream) {
 }  // namespace
 
 namespace nf {
+uint32_t PauseRestartLabel() { return g_restart_label; }
 uint32_t FrontPage() { return MenuUp() ? g_page_id.load() : 0; }
 bool MenuGeometry(uint32_t& page, std::vector<MenuWidget>& widgets, uint32_t& focused) {
     // the page the game last entered (its 0x4C, in the dispatcher below); the menu context's +0x1B8 keeps the

@@ -301,6 +301,9 @@ bool MenuMessage(void*, uint32_t msg, uintptr_t key, intptr_t flags, intptr_t* r
         if (key == 0x0D) g_enter = true;
     }
     if (msg == 0x0008) g_enter = g_online = false;  // WM_KILLFOCUS
+    // the window closing with a session up (Alt+F4, the X): the others are told now, not after their timeouts. The
+    // process leaves without unwinding, so nothing else would send the goodbye
+    if (msg == 0x0010) NetStop();  // WM_CLOSE
     return false;
 }
 bool TakeOnlineKey() { return g_online.exchange(false); }

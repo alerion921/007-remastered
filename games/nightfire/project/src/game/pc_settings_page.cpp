@@ -649,6 +649,11 @@ X86_FUNC(sub_0006D460) {
         ctx.esp += 4;
         return;
     }
+    if (h && h == nf::PauseRestartLabel() && nf::MultiplayerMatch()) {  // a match has no mission to restart: it respawns
+        ctx.eax = Str("SUICIDE");
+        ctx.esp += 4;
+        return;
+    }
     if (h == kRenameLabel || h == kRenameHelp || h == kRenameOff) {
         ctx.eax = Str(h == kRenameLabel ? "Rename Codename"
                       : h == kRenameHelp ? "Give this codename a new name. Its progress and settings are kept."

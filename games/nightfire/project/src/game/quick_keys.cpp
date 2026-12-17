@@ -86,6 +86,8 @@ void QueuedPresses(input::Pad& p) {
 
 void QueuePress(int control) { Queue(control); }
 
+bool MultiplayerMatch() { return R32(kMpFlag) != 0 || NetOn(); }
+
 // a list widget's entries (src/game/modern_menu_frame.cpp has the layout): the first the link at +0x270 less +0x27C
 // dwords, each entry's +0 the next, column 0's text at +8, +0x2C8 an entry the cursor skips, +0x560 the one shown
 std::string EntryText(uint32_t e) {

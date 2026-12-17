@@ -243,6 +243,8 @@ bool g_full = false, g_removed = false;
 // started anew would take this copy in as a ghost), the match ended, back to the main menu (LanFrame)
 std::atomic<bool> g_host_left{false};
 bool g_was_joined = false, g_left_handled = false;
+// a host: the pause menu over the match last seen at this time (0: none), and the match played on since (0: not)
+int64_t g_host_pause_at = 0, g_host_play_since = 0;
 constexpr int64_t kHostGone = 15000;
 constexpr int64_t kRejoin = 5000;  // a client hearing nothing from the host this long asks to join again
 uint8_t g_settings[kSettingsSize];
@@ -951,13 +953,17 @@ void Loop() {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    // leaving: a goodbye (kBye), so the others drop this copy now instead of after their timeouts
-    std::lock_guard<std::mutex> lock(g_lock);
+    // leaving: a goodbye (kBye), so the others drop this copy now instead of after their timeouts. Sent three times:
+    // UDP drops packets, and a client missing the only one would play on in a match whose host is gone for 15 s
     const uint8_t bye = 0;
-    if (g_host)
-        for (auto& [id, c] : g_clients) SendRaw(c.addr, kBye, &bye, 1, 0);
-    else if (g_me.load() >= 0)
-        SendRaw(g_host_addr, kBye, &bye, 1, 0);
+    for (int i = 0; i < 3; i++) {
+        if (i) std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        std::lock_guard<std::mutex> lock(g_lock);
+        if (g_host)
+            for (auto& [id, c] : g_clients) SendRaw(c.addr, kBye, &bye, 1, 0);
+        else if (g_me.load() >= 0)
+            SendRaw(g_host_addr, kBye, &bye, 1, 0);
+    }
 }
 
 // a session: hosting (the port) or joining (the host's address); ended by End (the menus: Netplay)
@@ -973,6 +979,7 @@ bool Begin(bool host, uint32_t ip, uint16_t port) {
         g_seats = {};
         g_full = g_removed = false;
         g_host_left = false, g_was_joined = false, g_left_handled = false;
+        g_host_pause_at = g_host_play_since = 0;
         g_banned.clear();
         g_local_names.clear();
         g_my_ready = 0;
@@ -2105,7 +2112,7 @@ X86_FUNC(sub_000211F0) {
 // The host can leave it for match setup without stopping the session.
 namespace {
 constexpr uint32_t kLobbyPage = 0x40000049, kHumanCount = 0x260044, kBotTotal = 0x260048;
-constexpr uint32_t kScenarioPage = 0x4000001A, kMainMenu = 0x40000002;
+constexpr uint32_t kScenarioPage = 0x4000001A, kMainMenu = 0x40000002, kPausePage = 0x4000004B;
 constexpr uint32_t kTeams = 0x20000000;
 constexpr uint32_t kLocalJoin = 0x40000019, kLocalCharacters = 0x40000051, kOptions = 0x40000012;
 uint32_t g_refill = 0;       // the lobby to fill again (its player + 1)
@@ -2560,6 +2567,37 @@ X86_FUNC(sub_000873B0) {  // the scenario list's messages
 void nf::HostLeftFrame(X86Context& ctx) {
     if (!g_on) return;
     const uint32_t page = nf::MenuUp() ? nf::FrontPage() : 0;
+    // The host quitting the match from its pause menu: the server is this copy, so it ends with the match. Seen as the
+    // pause menu over the match followed by another menu (the debriefing, the lobby, the main menu) and not the
+    // settings, or by the main menu after one. The match played on for a while is no leaving (its clock ending it
+    // brings the debriefing the same way), and a host at the main menu with a match made is caught below.
+    if (g_host && !app::LocalTest()) {
+        const int64_t now = Now();
+        const bool settings = (page >> 8) == 0x4000FCu;
+        if (page == kPausePage && (g_match_built || g_in_match || MatchOn())) {
+            g_host_pause_at = now, g_host_play_since = 0;
+        } else if (settings && g_host_pause_at) {
+            g_host_pause_at = now, g_host_play_since = 0;
+        } else if (!page && MatchOn()) {
+            if (!g_host_play_since) g_host_play_since = now;
+            if (now - g_host_play_since > 2500) g_host_pause_at = 0;
+        } else {
+            g_host_play_since = 0;
+        }
+        const bool ended = GetF(kLimit) > 0 && GetF(kPlayed) >= GetF(kLimit);
+        if (g_host_pause_at && page && page != kPausePage && !settings &&
+            (page == kMainMenu || (!ended && now - g_host_pause_at < 30000))) {
+            g_host_pause_at = g_host_play_since = 0;
+            g_in_match = false;
+            g_match_built = false;
+            LOGR("nightfire: LAN: the host quit the match: the server shuts down and the players are told");
+            const uint32_t eax = ctx.eax;
+            if (page != kMainMenu) nf::MenuGoTo(ctx, 0, kMainMenu);
+            ctx.eax = eax;
+            nf::NetStop();
+            return;
+        }
+    }
     // The main menu with a match made: this copy left it. Its session stops here (kBye: the others give its place up
     // at once, not after a timeout) and nothing of the match is read once its world is gone.
     if (page == kMainMenu && (g_match_built || g_in_match) && !app::LocalTest()) {
@@ -2572,7 +2610,7 @@ void nf::HostLeftFrame(X86Context& ctx) {
     // a client put out of the running match by the host (LanKick) goes on as the host leaving does: the match ends here
     const bool removed = !g_host && g_removed && g_match_built;
     if (g_host || g_left_handled || (!g_host_left && !removed)) return;
-    if (page && page != 0x4000004B) {  // a menu (the debriefing, the lobby; not the pause menu over the match)
+    if (page && page != kPausePage) {  // a menu (the debriefing, the lobby; not the pause menu over the match)
         g_left_handled = true;
         g_in_match = false;
         g_match_built = false;
