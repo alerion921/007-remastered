@@ -845,7 +845,7 @@ function renderHost(st) {
     if (st.running && !(st.listed || []).length) {
         const li = document.createElement('li');
         li.className = 'muted';
-        li.textContent = 'Nothing listed yet: host a game (NightFire: F1, Host game). It is listed within 15 seconds.';
+        li.textContent = 'Nothing listed yet: host a game (NightFire: Multiplayer menu, Host). It is listed within 15 seconds.';
         ul.append(li);
     }
 }
@@ -883,11 +883,12 @@ function renderServers() {
     body.innerHTML = '';
     for (const s of rows) {
         const tr = document.createElement('tr');
+        const coop = srvGame === 'nightfire' && (/^co-?op$/i.test(s.mode || '') || / \(Co-op\)/.test(s.name || ''));  // a story co-op lobby, not a match
         const cell = (text, cls) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.append(td); return td; };
-        const name = cell(s.name || 'Unnamed server');
-        if (s.mode || s.version || s.lan) { const sub = document.createElement('div'); sub.className = 'muted fine'; sub.textContent = [s.lan && (s.here ? 'This PC' : 'Local network'), s.mode, s.version && 'v' + s.version].filter(Boolean).join(' · '); name.append(sub); }
-        cell(s.map || '—');
-        cell(s.max ? `${s.players} / ${s.max}` : String(s.players ?? 0));
+        const name = cell((s.name || 'Unnamed server').replace(' (Co-op)', ''));
+        if (s.mode || s.version || s.lan || coop) { const sub = document.createElement('div'); sub.className = 'muted fine'; sub.textContent = [s.lan && (s.here ? 'This PC' : 'Local network'), coop ? 'Story co-op' : s.mode, s.version && 'v' + s.version].filter(Boolean).join(' · '); name.append(sub); }
+        cell(coop ? 'Co-op lobby' : s.map || '—');
+        cell(coop ? `${s.players} / 2` : s.max ? `${s.players} / ${s.max}` : String(s.players ?? 0));
         cell(`${s.address}:${s.port}`, 'addr');
         const td = document.createElement('td');
         const b = document.createElement('button');
@@ -895,7 +896,7 @@ function renderServers() {
         b.textContent = 'Join';
         b.onclick = async () => {
             b.disabled = true;
-            const r = await nf.join(srvGame, s.address, s.port);
+            const r = await nf.join(srvGame, s.address, s.port, coop);
             toast(r.ok ? `Starting ${SRV_GAMES[srvGame]} and joining ${s.name || s.address}…` : r.message);
             b.disabled = false;
         };
@@ -933,8 +934,8 @@ $('srv-check').onclick = async () => {
     $('srv-check').disabled = false;
     if (r && r.ok && r.reachable) setMsg($('srv-check-msg'), `Reachable: ${r.name || 'your server'}${r.ip ? ' at ' + r.ip + ':' + port : ''} answered the master server. It stays listed while the game announces it (List my host on the master server).`, true);
     else if (r && r.ok && !r.reachable)
-        setMsg($('srv-check-msg'), `No answer from ${r.ip}:${port}. Is the game hosting right now (F1, Host game)? If it is, something stops UDP ${port} on the way in: ` +
+        setMsg($('srv-check-msg'), `No answer from ${r.ip}:${port}. Is the game hosting right now (Multiplayer menu, Host)? If it is, something stops UDP ${port} on the way in: ` +
             `Windows Firewall (allow Nightfire.exe on private and public networks, or an inbound rule for UDP ${port}), ` +
-            `the router (forward UDP ${port} to this PC's own address, the 192.168… one F1 shows), or your provider (if the router's internet address is not ${r.ip}, it is behind carrier NAT and cannot host; a VPN such as Tailscale can).`, false);
+            `the router (forward UDP ${port} to this PC's own address, the 192.168… one), or your provider (if the router's internet address is not ${r.ip}, it is behind carrier NAT and cannot host; a VPN such as Tailscale can).`, false);
     else setMsg($('srv-check-msg'), (r && r.error) || 'No answer from the master server.', false);
 };

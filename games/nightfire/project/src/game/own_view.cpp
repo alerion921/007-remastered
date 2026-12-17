@@ -29,7 +29,10 @@ int OwnSplit(int& me) {
     me = 0;
     if (!nf::own_view || !netplay::Active()) return 0;
     const int split = nf::CoopSplit();
-    if (!split || nf::MenuUp() || kernel::R32(kCutscene)) return 0;
+    // a menu shows the whole picture (the front end, a classic page), but not the themed pause menu: it is drawn over this
+    // player's own view, the rest of the split picture is the other player's
+    const bool menu = nf::MenuUp() && !nf::ModernHidesClassic();
+    if (!split || menu || kernel::R32(kCutscene)) return 0;
     me = netplay::Me();
     if (me < 0 || me > 1 || !kernel::R32(kCameras + 4 * uint32_t(me))) return 0;
     return split;

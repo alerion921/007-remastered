@@ -659,7 +659,7 @@ void Receive() {
                 g_full = h.type == kFull;
                 g_removed = h.type == kRemoved;
                 if (g_removed) {
-                    if (g_match_built) nf::ShowNotice("Removed by the host", "Returning to the main menu.", 6000);
+                    nf::ShowNotice("Removed by the host", "Returning to the main menu.", 6000);
                     g_me = -1;
                     g_events_out.clear();
                     g_unacked.clear();
@@ -1549,7 +1549,7 @@ std::vector<LanServer> NetServers() {
         if (sv.info.players)
             label += (sv.info.map[0] && std::strcmp(sv.info.map, "?") ? ", " : " - ") + std::to_string(sv.info.players) +
                      (sv.info.players == 1 ? " player" : " players");
-        out.push_back({label, sv.ip, sv.info.port});
+        out.push_back({label, sv.ip, sv.info.port, sv.info.pad == 1});  // pad 1: a co-op lobby's answer
     }
     return out;
 }
@@ -1665,6 +1665,7 @@ void LanFrame(X86Context& ctx) {
         }
     }
     Search();
+    CoopLobbyFrame(ctx);
     NetplayPageFrame(ctx);
     LobbyFrame(ctx);
     if (g_on) ApplyEvents(ctx), WatchDeaths(), TestFrame();
@@ -2607,8 +2608,9 @@ void nf::HostLeftFrame(X86Context& ctx) {
         nf::NetStop();
         return;
     }
-    // a client put out of the running match by the host (LanKick) goes on as the host leaving does: the match ends here
-    const bool removed = !g_host && g_removed && g_match_built;
+    // a client put out by the host (LanKick), from the running match or from the lobby, goes on as the host leaving
+    // does: the match ends here, or the lobby is left for the main menu
+    const bool removed = !g_host && g_removed;
     if (g_host || g_left_handled || (!g_host_left && !removed)) return;
     if (page && page != kPausePage) {  // a menu (the debriefing, the lobby; not the pause menu over the match)
         g_left_handled = true;
@@ -2639,6 +2641,28 @@ X86_FUNC(sub_0006AFB0) {
         ctx.eax = 0;
         ctx.esp += 4;
         return;
+    }
+    // online story co-op: the pause menu does not stop this copy's world either (the partner plays on)
+    if (nf::OnlineCoop() && kernel::R32(0x1F6588) != 0x7000048) {
+        const int16_t who = kernel::G<int16_t>(ctx.esp + 4);
+        if (who == -1) {
+            ctx.eax = 0;
+            ctx.esp += 4;
+            return;
+        }
+        // one player's pause sets every player's flag (0x6AF70), and a flagged player's controls are skipped
+        // (0xAD520): the partner of one in the menu stood still. Only the player with the menu up stays stopped
+        if (who >= 0 && who < 4) {
+            constexpr uint32_t kPausedSlots = 0x262738, kSlotSize = 0x30, kContexts = 0x25F1D0, kContextSize = 0x1D8;
+            bool partner_menu = false;
+            for (int seat = 0; seat < 4; seat++)
+                if (seat != who && R32(kContexts + uint32_t(seat) * kContextSize + 0x1BC) != 0) partner_menu = true;
+            const bool own_menu = R32(kContexts + uint32_t(who) * kContextSize + 0x1BC) != 0;
+            const bool flagged = kernel::G<uint8_t>(kPausedSlots + uint32_t(who) * kSlotSize) != 0;
+            ctx.eax = flagged && (own_menu || !partner_menu) ? 1 : 0;
+            ctx.esp += 4;
+            return;
+        }
     }
     __imp__sub_0006AFB0(ctx, base);
 }
@@ -3335,6 +3359,10 @@ std::string MultiplayerName() { return PlayerName(); }
 void LobbyCharacter(int step) { g_char_step = step; }
 void LobbyPickCharacter(int id) {
     if (id >= 0 && id < kCharacterCount) g_char_pick = id;
+}
+std::string CharacterName(int id) {
+    std::lock_guard<std::mutex> lock(g_lock);
+    return id >= 0 && size_t(id) < g_character_names.size() ? g_character_names[size_t(id)] : std::string();
 }
 void SetMultiplayerName(const std::string& name) { SaveName(CleanName(name), true); }
 std::string LobbyHint() {

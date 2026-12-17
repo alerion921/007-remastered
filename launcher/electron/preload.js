@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('nf', {
     masterSetting: url => ipcRenderer.invoke('master:setting', url),
     masterSaved: list => ipcRenderer.invoke('master:saved', list),
     masterPing: url => ipcRenderer.invoke('master:ping', url),
-    join: (game, address, port) => ipcRenderer.invoke('game:join', game, address, port),
+    join: (game, address, port, coop) => ipcRenderer.invoke('game:join', game, address, port, coop),
     setGame: game => ipcRenderer.invoke('game:set', game),
     paths: () => ipcRenderer.invoke('paths'),
     portable: () => ipcRenderer.invoke('portable:state'),

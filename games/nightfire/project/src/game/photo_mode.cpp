@@ -311,7 +311,7 @@ namespace nf {
 bool PhotoActive() { return g_state == kOn; }
 
 void PhotoEnter(X86Context&) {
-    if (g_state == kOff && Paused() && !MultiplayerMatch()) Enter(false);  // (a match goes on under it: no free camera)
+    if (g_state == kOff && Paused() && !NoPhoto()) Enter(false);  // (a match goes on under it, a co-op partner's copy would wait: no free camera)
 }
 
 // the pad hook (MenuMouse): the pad kept from the game while photo mode is on, and after it until let go
@@ -369,8 +369,8 @@ void PhotoFrame(X86Context& ctx) {
         return;
     }
     if (!pressed || g_release) return;
-    if (MultiplayerMatch()) {  // the other players (or the bots) play on: nothing to pause or fly
-        LOGR("nightfire: photo mode: not in a multiplayer match");
+    if (NoPhoto()) {  // the other players (or the bots) play on: nothing to pause or fly
+        LOGR("nightfire: photo mode: not in a multiplayer match or online co-op");
         return;
     }
     if (Paused()) {

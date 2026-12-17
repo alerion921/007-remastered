@@ -4,6 +4,8 @@
 #include <cstdint>
 
 #include "common/nightfire.h"
+#include "core/log.h"
+#include "core/netplay.h"
 #include "kernel/kernel.h"
 
 namespace nf {
@@ -15,12 +17,24 @@ uint64_t NetStateHash() {
     };
     mix(nf::TightMovement() ? 1u : 0u);
     mix(kernel::R32(0x25F1D0 + 0x1BC));
+    uint32_t objs[4] = {}, parts[4] = {};  // for the co-op log: which camera's object differs between the copies
     for (uint32_t i = 0; i < 4; i++) {
         uint32_t cam = kernel::R32(0x1F661C + i * 4), obj = cam ? kernel::R32(cam + 0x64) : 0;
         mix(obj);
+        objs[i] = obj;
         if (obj)
-            for (uint32_t o = 0; o < 0x80; o += 4) mix(kernel::R32(obj + o));
+            for (uint32_t o = 0; o < 0x80; o += 4) {
+                const uint32_t v = kernel::R32(obj + o);
+                mix(v);
+                parts[i] = (parts[i] ^ v) * 16777619u;
+            }
     }
+    // Co-op: one line a second per copy. When the log says DESYNC at frame N, the same frame's lines of both PCs show
+    // whether the cameras' objects, or which player's place and heading, are the ones that drifted apart.
+    if (nf::OnlineCoop())
+        LOGR("nightfire: co-op state: frame %llu menu %u page %08X players %08X/%08X cameras %08X %08X",
+             (unsigned long long)netplay::FrameCount(), nf::TightMovement() ? 1u : 0u,
+             kernel::R32(0x25F1D0 + 0x1BC), parts[0], parts[1], objs[0], objs[1]);
     return h;
 }
 

@@ -132,7 +132,7 @@ void QuickFrame(X86Context& ctx) {
     // the restart key
     static bool was = false;
     const bool key = restart_key && input::KeyHeld(int(restart_key)) && !app::KeyCaptureBusy();
-    if (key && !was && !g_restart && !PhotoActive() && !MultiplayerMatch()) {
+    if (key && !was && !g_restart && !PhotoActive() && !NoPhoto()) {  // (online co-op: one copy restarting would desync)
         if (Paused()) {
             g_restart = 1, g_restart_wait = 0;
         } else if (!MenuUp() && R32(kPlayerObject)) {

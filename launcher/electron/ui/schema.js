@@ -40,7 +40,7 @@ window.SCHEMA = [
                     { f: 's', key: 'perf_overlay', label: 'Performance overlay', def: false, help: 'A corner panel: FPS, a frame time graph, GPU time and the render size.' },
                     { f: 's', key: 'sharp_2d', label: 'Sharp text and HUD', def: true },
                     { f: 's', key: 'hit_feedback', label: 'Hit feedback', def: 2, options: pick([0, 'Off'], [1, 'Marker'], [2, 'Marker and sound']) },
-                    { f: 's', key: 'join_ip', label: 'Host IPv4 address', def: '', type: 'text', help: 'Enter the host address here or use F1 at the main menu.' },
+                    { f: 's', key: 'join_ip', label: 'Host IPv4 address', def: '', type: 'text', help: 'Enter the host address here or join from the Multiplayer menu in the game.' },
                     { f: 's', key: 'game_port', label: 'UDP port', def: 27787, type: 'int', min: 1, max: 65535, help: 'Multiplayer, story co-op and the master server\'s list. Use the same port on the host and the client, and forward it on the host\'s router. The default is 27787.' },
                 ],
             },

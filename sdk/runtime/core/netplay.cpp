@@ -362,6 +362,17 @@ bool Waiting(const std::wstring& text, const std::wstring& more = L"") {
         return false;
     }
     if (w) SetWindowTextW(w, (std::wstring(app::kGame.title) + L" - " + text).c_str());
+    // the co-op lobby's start (src/game/coop_lobby.cpp): both PCs agreed in the game's own lobby, so no box; the window's
+    // title says it, Escape in the window or 90 s without the other PC gives up
+    if (Env("XBE_COOP_LOBBY") == "1") {
+        static const auto since = std::chrono::steady_clock::now();
+        const bool escape = w && GetForegroundWindow() == w && (GetAsyncKeyState(VK_ESCAPE) & 0x8000);
+        if (!escape && std::chrono::steady_clock::now() - since < std::chrono::seconds(90)) return true;
+        LOGR("netplay: waiting for the co-op partner given up; playing alone");
+        if (w) SetWindowTextW(w, app::kGame.title);
+        WaitOver();
+        return false;
+    }
     if (!g_wait_box.exchange(true)) {
         std::wstring body = text + L"\n\n" + (more.empty() ? L"" : more + L"\n\n") +
                             L"The game starts on every PC once every player is in.\n\n"

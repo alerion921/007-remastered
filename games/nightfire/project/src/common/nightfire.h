@@ -168,6 +168,8 @@ struct OnlineServer {
 void OnlineRefresh();
 std::vector<OnlineServer> OnlineServers();
 bool OnlineSearching();
+bool CoopListing(const OnlineServer& sv);  // a story co-op lobby, not a multiplayer game: its mode, or "(Co-op)" after the host's name
+std::string CoopTitle(std::string text);   // a name or label without its " (Co-op)" mark
 void TeleportTest();                              // NF_TELEPORT_AHEAD=m (diagnostic): player 1 moved that far ahead, once
 void CheatsFrame();                               // the launcher's cheats: god mode and infinite ammo (src/game/cheats.cpp)
 bool CollectingTextures();                        // NF_COLLECT_TEXTURES=1 or NF_COLLECT_MOVIES=1 (src/game/texture_collect.cpp)
@@ -205,6 +207,11 @@ extern bool coop_side;      // story co-op: the views side by side (else one abo
 extern bool coop_leash;     // story co-op: player 2 brought back beside player 1 when far
 extern bool coop_respawn;   // story co-op: player 2 respawns beside player 1 (else dies as player 1 would)
 extern bool coop_friendly_fire;  // story co-op: the players' shots hurt each other (src/game/hit_feedback.cpp)
+// the rules in effect: the host's in a network game, else the settings above (src/game/movement.cpp)
+bool CoopFriendlyFire();
+bool CoopLeash();
+bool CoopRespawn();
+bool CoopSide();
 int CoopSplit();             // 0 one view, 1 two one above the other, 2 side by side (in a level now)
 void CoopHud(uint32_t actor, bool after);  // a player's HUD in its own view (src/game/coop.cpp; around 0xB6190)
 void CoopFrame(X86Context& ctx);           // co-op's frame: the guns' views, player 2's respawn and leash
@@ -226,6 +233,8 @@ float Ultrawide();            // how much wider than 16:9 the frame is shown, 1 
 float FovScale();             // fov_percent as a factor, 0.5 to 1.5
 // a menu has the controller (each exe's hooks.cpp): the mouse then plays A, B and the d-pad (MenuMouse)
 bool MenuUp();
+uint32_t MenuContext();  // default.xbe: the menu context of the player at this PC (0x25F1D0 + 0x1D8 a seat; player 1's unless online co-op in a level)
+bool PartnerMenuUp();    // default.xbe (src/game): online co-op, the other seat's menu is up in this copy (their pause menu)
 bool MenuMovie(uint32_t header);  // menu_colors: the background movies blue (src/common/menu_colors.cpp)
 uint32_t MenuMovieMode();         // what MenuMovie last did to a frame: 0 nothing, 1 blue, 3 blue with Bond kept
 void RecolorMovie(uint32_t* bgra, uint32_t w, uint32_t h, uint32_t mode);  // the same on a movie pack's picture
@@ -254,6 +263,7 @@ struct LanServer {
     std::string label;  // "PC - map, players"
     uint32_t ip;        // network order
     uint16_t port;
+    bool coop = false;  // a story co-op lobby (src/game/coop_lobby.cpp), not a multiplayer game
 };
 void NetSearch(bool on);
 std::vector<LanServer> NetServers();
@@ -361,8 +371,56 @@ bool Suicide(uint32_t player);  // the pause screen's SUICIDE in a match: the lo
 bool MultiplayerMatch();       // a multiplayer match is on (bots or split screen, or a network game), not a mission (default.xbe)
 uint32_t PauseRestartLabel();  // the pause choices' RESTART text handle, 0 until a level's pause page has been read (src/game/pc_settings_item.cpp)
 const char* MissionName(uint32_t level);  // src/common/achievement_set.cpp: "The Exchange", null for none
+
+// Story co-op's lobby (src/game/coop_lobby.cpp): found beside the multiplayer games (the master server lists it as "Coop"),
+// the host picks the mission, difficulty and friendly fire, each player readies up, the host kicks and starts. Its own
+// small UDP protocol runs on the game's port until the host starts: both PCs then restart into the lockstep network
+// game (core/netplay.h) and the host's mission is started for both on the same frame (CoopAutoStart).
+struct CoopSlot {
+    std::string name;
+    bool present = false, ready = false, host = false, me = false;
+    int character = -1;  // the character that player picked: a multiplayer character's index, -1 the mission's own Bond
+};
+struct CoopLobbyInfo {
+    bool active = false;     // the lobby is up (the Online page shows it)
+    bool host = false;
+    bool connected = false;  // a joining PC: the host answered
+    bool ended = false;      // over (kicked, the host left, no answer, the port busy): the message says why; Back leaves
+    bool removed = false;    // a joined player: the host removed it (a kick)
+    bool starting = false;   // the game restarting for the mission
+    bool can_start = false;  // the host: the other player is in and ready
+    bool friendly_fire = false;
+    int mission = 0;         // CoopMissionName's index
+    int difficulty = 2;      // 1 Operative, 2 Agent, 3 00 Agent
+    uint16_t port = 0;
+    std::string message;     // what the lobby says now
+    std::string listing;     // the master server's answer (a host)
+    CoopSlot slots[2];       // the host, then the joined player
+};
+bool CoopLobbyActive();
+CoopLobbyInfo CoopLobby();
+void CoopLobbyHost(uint16_t port, bool publish);  // open a lobby on that UDP port (the multiplayer's game_port by default)
+void CoopLobbyJoin(uint32_t ip, uint16_t port);  // join a host's (ip in network order)
+void CoopLobbyLeave();
+void CoopLobbyReady(bool ready);
+void CoopLobbyMission(int step);
+void CoopLobbyDifficulty(int step);
+void CoopLobbyCharacter(int slot, int step);  // a player's own character (the host's slot 0, a joined player's slot 1): the next (1) or the one before (-1)
+int CoopCharacter(int player);                // online co-op: the character that player picked in the lobby, -1 the mission's own
+std::string CharacterName(int id);            // a multiplayer character's name, empty until the front end has loaded them
+void CoopLobbyFriendlyFire(bool on);
+void CoopLobbyName(const std::string& name);
+void CoopLobbyKick();
+void CoopLobbyStart();
+void CoopLobbyFrame(X86Context& ctx);  // the game's thread, each frame (LanFrame): the lobby's requests, the restart
+void CoopAutoStart(X86Context& ctx);   // the pad reader's hook: the restarted game's menus walked and the mission started
+int CoopMissionCount();
+const char* CoopMissionName(int index);
+bool OnlineCoop();  // story co-op between PCs is running (the copies in lockstep)
+bool NoPhoto();     // photo mode is not offered: a multiplayer match, or online co-op (it would stop one copy's frames)
 // an environment variable of this process, which a relaunch (kernel::Relaunch) hands on; value null removes it
 // (src/common/env.cpp)
 void SetEnv(const char* name, const char* value);
+void CoopEnvClear();  // (src/game/coop_lobby.cpp) the network game's and the lobby's settings removed before a relaunch out of it
 
 }  // namespace nf

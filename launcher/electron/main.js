@@ -779,8 +779,9 @@ ipcMain.handle('master:ping', async (_, url) => {
 });
 ipcMain.handle('master:open', (_, url) => shell.openExternal(masterUrl(url).replace(/api\.php.*$/, '')));
 // the game started to join address:port: NightFire takes NF_JOIN (joined from its menus as F1's Join by IP does),
-// Agent Under Fire XBE_NETPLAY (its network play joins at the start)
-ipcMain.handle('game:join', (_, id, address, port) => {
+// Agent Under Fire XBE_NETPLAY (its network play joins at the start); a NightFire story co-op lobby is joined as the lobby
+// it is (NF_JOIN_COOP)
+ipcMain.handle('game:join', (_, id, address, port, coop) => {
     const g = GAMES[id];
     if (!g || !MASTER_GAMES[id]) return { ok: false, message: 'This game has no online play here.' };
     if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(address) || !(port > 0 && port < 65536)) return { ok: false, message: 'Not an IPv4 address and port.' };
@@ -789,8 +790,10 @@ ipcMain.handle('game:join', (_, id, address, port) => {
     if (g.state.update) return { ok: false, message: 'A new version is ready. Update the game first (Library).' };
     ensureShaderCompiler(g);
     const env = { ...process.env, ...isoEnv(g) };
-    if (id === 'nightfire') env.NF_JOIN = `${address}:${port}`;
-    else env.XBE_NETPLAY = `${address}:${port}`;
+    if (id === 'nightfire') {
+        env.NF_JOIN = `${address}:${port}`;
+        if (coop) env.NF_JOIN_COOP = '1';
+    } else env.XBE_NETPLAY = `${address}:${port}`;
     try {
         spawn(exe, [], { cwd: dir, env, detached: true, stdio: 'ignore', windowsHide: false }).unref();
     } catch (e) { return { ok: false, message: e.message }; }

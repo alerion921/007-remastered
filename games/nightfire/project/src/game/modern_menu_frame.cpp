@@ -39,7 +39,8 @@ namespace {
 using kernel::R32;
 using kernel::W32;
 constexpr uint32_t kCodenameKeyboard = 0x40000020, kCodenameKey = 0x10000074, kCodenameBuffer = 0x245200;
-constexpr uint32_t kMenuContext = 0x25F1D0, kSetWidget = 0x72630, kGetText = 0x6D460, kHelpBox = 0x10000225;
+constexpr uint32_t kSetWidget = 0x72630, kGetText = 0x6D460, kHelpBox = 0x10000225;
+uint32_t Context() { return nf::MenuContext(); }  // the menu context of this PC's player (online co-op: its seat's)
 
 uint8_t U8(uint32_t a) { return *static_cast<const uint8_t*>(kernel::HostPtr(a)); }
 int16_t S16(uint32_t a) { return *static_cast<const int16_t*>(kernel::HostPtr(a)); }
@@ -151,9 +152,12 @@ void ModernListSeen(uint32_t widget, uint32_t table) {
 // hud.cpp: the game's widgets left undrawn: a modern page up, or about to be (a page drawn modern before, the pause
 // screen, or one just after a modern one: the frames a page opens or closes in, its widgets not yet or no longer read)
 bool ModernHidesClassic() {
+    // online co-op: the other player's pause menu is up in this copy too (their seat's context): its widgets are not
+    // this screen's to show, with modern menus on or off
+    if (!MenuUp() && PartnerMenuUp()) return true;
     if (!modern_menus || !MenuUp()) return false;
     if (ModernMenuActive()) return true;
-    const uint32_t pw = R32(kMenuContext + 0x1BC);
+    const uint32_t pw = R32(Context() + 0x1BC);
     const uint32_t id = pw && mem::IsCommitted(pw + 0x18) ? R32(pw + 0x18) : 0;
     if (ClassicPage(id)) return false;
     return id == 0x4000004B || g_modern_pages.count(id) || NowMs() - g_last_up_ms < 500;
@@ -427,13 +431,13 @@ void ModernMenuFrame(X86Context& ctx) {
         static int reopen = 0;  // 1: the main menu asked for, the list next
         if (front == 0x4000001B && was_front == 0x4000001D && !reopen) {
             const uint32_t eax = ctx.eax;
-            kernel::CallGuest(ctx, 0x92BC0, {0x25F1D0});
-            kernel::CallGuest(ctx, 0x92C40, {0x25F1D0, 0x44, 0x40000002, 1});
+            kernel::CallGuest(ctx, 0x92BC0, {Context()});
+            kernel::CallGuest(ctx, 0x92C40, {Context(), 0x44, 0x40000002, 1});
             ctx.eax = eax;
             reopen = 1;
         } else if (reopen && front == 0x40000002) {
             const uint32_t eax = ctx.eax;
-            kernel::CallGuest(ctx, 0x92C40, {0x25F1D0, 0x44, 0x4000001B, 0});
+            kernel::CallGuest(ctx, 0x92C40, {Context(), 0x44, 0x4000001B, 0});
             ctx.eax = eax;
             reopen = 0;
             LOGR("nightfire: codenames: the list opened again from the main menu (a new codename in it)");
@@ -466,7 +470,7 @@ void ModernMenuFrame(X86Context& ctx) {
         ModernMenuPublish(page);
         return;
     }
-    const uint32_t pw = R32(kMenuContext + 0x1BC);
+    const uint32_t pw = R32(Context() + 0x1BC);
     if (!pw || !mem::IsCommitted(pw)) {
         ModernMenuPublish(page);
         return;
@@ -1100,7 +1104,7 @@ void ModernMenuFrame(X86Context& ctx) {
             }
             if (key) {
                 const uint32_t eax = ctx.eax;
-                if (key->w != focused) kernel::CallGuest(ctx, kSetWidget, {kMenuContext, 0x22, 0, key->w});
+                if (key->w != focused) kernel::CallGuest(ctx, kSetWidget, {Context(), 0x22, 0, key->w});
                 ctx.eax = eax;
                 ModernMenuPress(input::kA);
                 next_key = NowMs() + 170;
@@ -1184,7 +1188,7 @@ void ModernMenuFrame(X86Context& ctx) {
             const size_t k = size_t(std::atoi(tt));
             if (k < tabs.size()) {
                 const uint32_t eax = ctx.eax;
-                kernel::CallGuest(ctx, kSetWidget, {kMenuContext, 0x22, 0, tabs[k]->w});
+                kernel::CallGuest(ctx, kSetWidget, {Context(), 0x22, 0, tabs[k]->w});
                 ctx.eax = eax;
                 LOGR("nightfire: test tab %zu focused", k);
             }

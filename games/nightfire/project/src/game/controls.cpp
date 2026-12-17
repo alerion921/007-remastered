@@ -25,6 +25,7 @@
 #include "common/nightfire.h"
 #include "core/input.h"
 #include "core/log.h"
+#include "core/netplay.h"
 #include "gpu/style.h"
 #include "kernel/kernel.h"
 #include "xdk/hle.h"
@@ -43,7 +44,7 @@ bool g_sprint[4] = {};  // the player sprints this frame
 bool KeyHeld(int vk) { return input::KeyHeld(vk); }  // the game window in front
 
 bool Crouched(uint32_t obj);
-void KeyboardWalk();
+void KeyboardWalk(uint32_t count);
 
 void Sprint() {
     static const int test = [] {  // NF_SPRINT_TEST=1 / 2: player 1 walks / sprints whatever plays it; its speed logged
@@ -95,16 +96,21 @@ void Sprint() {
 // controls themselves are kept inside the circle (forward +0x1C, sideways +0x18: 0xA9CF0 walks in proportion to them),
 // so a diagonal is as fast as a straight walk. (Done on the raw stick before, it slowed diagonals to half: the game's
 // curve between the stick and these. Turning, the mouse's, is not a part of it.)
-void KeyboardWalk() {
+void KeyboardWalk(uint32_t count) {
     static const bool raw = std::getenv("NF_WALK_RAW") != nullptr;  // tests: not done, to compare
-    const int player = g_player;
-    if (player < 0 || raw) return;
-    const uint32_t c = kControls + uint32_t(player) * kPlayerSize;
-    float& fwd = kernel::G<float>(c + kForward);
-    float& side = kernel::G<float>(c + kSide);
-    const float m = std::sqrt(fwd * fwd + side * side);
-    if (!(m > 1.0f)) return;
-    fwd /= m, side /= m;
+    if (raw) return;
+    // lockstep co-op: both copies make the same pads, so every player's walk is kept inside the circle (the same on both)
+    const bool lockstep = netplay::Active();
+    if (!lockstep && g_player < 0) return;
+    const uint32_t first = lockstep ? 0u : uint32_t(g_player), last = lockstep ? std::min(count, 4u) : first + 1;
+    for (uint32_t player = first; player < last; player++) {
+        const uint32_t c = kControls + player * kPlayerSize;
+        float& fwd = kernel::G<float>(c + kForward);
+        float& side = kernel::G<float>(c + kSide);
+        const float m = std::sqrt(fwd * fwd + side * side);
+        if (!(m > 1.0f)) continue;
+        fwd /= m, side /= m;
+    }
 }
 
 bool Crouched(uint32_t obj) {
@@ -155,6 +161,10 @@ X86_FUNC(sub_000DE720) {
     static uint32_t applied = ~0u;
     static int owner = -1;
     int current = -1;
+    // Lockstep co-op: seat i reads pad i on both copies. A level restart or a saved state restores the ports of the
+    // single-player menu, which left two seats on one pad (one player's input moved both)
+    if (players == kControls && count <= 4 && netplay::Active())
+        for (uint32_t i = 0; i < count; i++) kernel::G<uint8_t>(kControls + i * kPlayerSize + kPort) = uint8_t(i);
     if (players == kControls && count <= 4) {
         for (uint32_t i = 0; i < count; i++)
             if (kernel::G<uint8_t>(kControls + i * kPlayerSize + kPort) == 0) { current = int(i); break; }
@@ -182,7 +192,20 @@ X86_FUNC(sub_000DE720) {
         g_chosen = style;
         style = 0;
     }
+    // Lockstep co-op: every player's pad is decoded as style 0 (the keys' layout) on both copies. The saved style is
+    // this PC's own setting: two PCs with different ones would decode the same pads differently and drift apart, and
+    // under Classic Bond A and D would turn while the mouse strafed.
+    const bool lockstep = players == kControls && count <= 4 && netplay::Active();
+    uint16_t lockstep_styles[4] = {};
+    if (lockstep)
+        for (uint32_t i = 0; i < count; i++) {
+            auto& style = kernel::G<uint16_t>(kControls + i * kPlayerSize + kStyle);
+            lockstep_styles[i] = style;
+            style = 0;
+        }
     __imp__sub_000DE720(ctx, base);
+    if (lockstep)
+        for (uint32_t i = 0; i < count; i++) kernel::G<uint16_t>(kControls + i * kPlayerSize + kStyle) = lockstep_styles[i];
     if (g_forced) {
         kernel::G<uint16_t>(kControls + uint32_t(g_player) * kPlayerSize + kStyle) = g_chosen;
         g_forced = false;
@@ -206,7 +229,7 @@ X86_FUNC(sub_000DE720) {
                 last_page = page, last_focus = focus;
             }
         }
-        HoldToCrouch(), Sprint(), KeyboardWalk();
+        HoldToCrouch(), Sprint(), KeyboardWalk(count);
     }
     nf::MouseAsStick();
 }

@@ -154,7 +154,7 @@ uint32_t Patched(uint32_t stream) {
     static uint32_t source = 0, made = 0, source_len = 0, source_hash = 0;
     static bool source_mp = false;
     static std::unordered_map<uint64_t, uint32_t> copies;  // length, hash and multiplayer to the copy (0: none for that file)
-    const bool multiplayer = nf::MultiplayerMatch();  // a level's pause screen has no PHOTO MODE in one
+    const bool multiplayer = nf::NoPhoto();  // a level's pause screen has no PHOTO MODE in a match or online co-op
     // the stream's length: its records to the end opcode
     uint32_t at = 4;  // a header dword first
     for (;;) {

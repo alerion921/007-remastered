@@ -162,6 +162,17 @@ char g_name[16]{};
 bool g_join_by_ip = false;
 bool g_name_read = false;  // the page opened: the field shows the name in use
 
+void JoinLobby(uint32_t ip, uint16_t port) {
+    nf::CoopLobbyJoin(ip, port);
+    g_focus = 0, g_followed = -1, g_focus_field = false, g_kick_peer = -1;
+}
+void LeaveLobby() {
+    nf::CoopLobbyLeave();
+    g_focus = 0, g_followed = -1, g_focus_field = false, g_kick_peer = -1;
+    // the lists to join from again (the lobby had them stopped)
+    if (!app::LocalTest() && !netplay::Active() && !nf::NetOn()) nf::OnlineRefresh(), nf::NetSearch(true);
+}
+
 void Browser(std::vector<Item>& v, const std::function<void(std::string, ImU32)>& line, Section section) {
     const bool ready = nf::DirectMenuReady();
     using R = nf::DirectRequest;
@@ -201,10 +212,19 @@ void Browser(std::vector<Item>& v, const std::function<void(std::string, ImU32)>
         const auto online = nf::OnlineServers();
         if (online.empty()) line(nf::OnlineSearching() ? "Fetching the list..." : nf::OnlineStatus(), kMuted);
         for (const nf::OnlineServer& sv : online) {
-            std::string label = sv.name.empty() ? sv.address : sv.name;
+            const bool coop = nf::CoopListing(sv);
+            const std::string title = coop ? nf::CoopTitle(sv.name) : sv.name;
+            std::string label = title.empty() ? sv.address : title;
             if (!sv.map.empty()) label += "  -  " + sv.map;
-            std::string value = std::to_string(sv.players) + (sv.max > 0 ? "/" + std::to_string(sv.max) : "") +
-                                (sv.mode.empty() ? "" : "  " + sv.mode) + "   Join";
+            std::string value = std::to_string(sv.players) + (coop ? "/2" : sv.max > 0 ? "/" + std::to_string(sv.max) : "") +
+                                (coop ? "  Co-op" : sv.mode.empty() ? "" : "  " + sv.mode) + "   Join";
+            if (coop) {
+                v.push_back({kButton, label, value,
+                             "Join " + (title.empty() ? sv.address : title) + "'s story co-op lobby at " + sv.address + ":" +
+                                 std::to_string(sv.port) + ". You choose your name and ready up; the host picks the mission.",
+                             true, [sv](int) { JoinLobby(sv.ip, sv.port); }});
+                continue;
+            }
             v.push_back({kButton, label, value,
                          "Join " + (sv.name.empty() ? sv.address : sv.name) + " at " + sv.address + ":" + std::to_string(sv.port) +
                              (sv.map.empty() ? "" : ", " + sv.map) + (sv.version.empty() ? "" : ", version " + sv.version) +
@@ -222,6 +242,12 @@ void Browser(std::vector<Item>& v, const std::function<void(std::string, ImU32)>
             char a[24];
             std::snprintf(a, sizeof a, "%u.%u.%u.%u", sv.ip & 0xFF, sv.ip >> 8 & 0xFF, sv.ip >> 16 & 0xFF, sv.ip >> 24);
             const std::string where = a;
+            if (sv.coop) {
+                v.push_back({kButton, nf::CoopTitle(sv.label), "Co-op   Join",
+                             "Join this story co-op lobby on your network (" + where + ":" + std::to_string(sv.port) + ").", true,
+                             [sv](int) { JoinLobby(sv.ip, sv.port); }});
+                continue;
+            }
             v.push_back({kButton, sv.label, "Join", "Join this game on your network (" + where + ":" + std::to_string(sv.port) + ").", ready,
                          [sv, where](int) {
                              nf::RequestDirect({R::Join, where, sv.ip, sv.port, false});
@@ -281,8 +307,117 @@ void Browser(std::vector<Item>& v, const std::function<void(std::string, ImU32)>
     }
 }
 
+// story co-op's lobby (src/game/coop_lobby.cpp): the players and who is ready, the mission, difficulty and friendly fire
+void Lobby(std::vector<Item>& v, const std::function<void(std::string, ImU32)>& line, bool& has_share, uint16_t& share_port) {
+    const nf::CoopLobbyInfo c = nf::CoopLobby();
+    const bool busy = c.starting || c.ended;
+    const nf::CoopSlot& other = c.slots[1];
+    v.push_back({kHeading, c.host ? "Co-op lobby  /  you host" : "Co-op lobby"});
+    if (c.ended) line(c.message, kFlame);
+    else if (c.starting) line("Starting the mission...", kGold);
+    else if (c.host && !other.present) line(c.message.empty() ? "Waiting for the other player..." : c.message, kMuted);
+    else if (c.host && !other.ready) line("Waiting for " + other.name + " to get ready", kMuted);
+    else if (c.host) line("Everyone is ready. Press Start.", kGold);
+    else if (!c.connected) line(c.message.empty() ? "Joining..." : c.message, kMuted);
+    else if (!other.ready) line("Press Ready when you are", kMuted);
+    else line("Ready. Waiting for the host to start", kGold);
+
+    v.push_back({kHeading, "Players"});
+    const double now = ImGui::GetTime();
+    for (int i = 0; i < 2; i++) {
+        const nf::CoopSlot& s = c.slots[i];
+        const std::string number = std::to_string(i + 1) + "  ";
+        if (!s.present) {
+            Item it{kLine, number + "Open", ""};
+            it.tint = kMuted;
+            v.push_back(it);
+            continue;
+        }
+        const std::string status = s.host ? "Host" : s.ready ? "Ready" : "Not ready";
+        if (c.host && i == 1) {
+            const bool armed = g_kick_peer == 0 && g_kick_address == "coop" && now < g_kick_until;
+            v.push_back({kButton, number + s.name, armed ? "Press again to remove" : status + "   Kick",
+                         "Kick: remove this player from the lobby; they cannot join again until you open a new one.", !c.starting,
+                         [armed, now](int) {
+                             if (armed) nf::CoopLobbyKick(), g_kick_peer = -1;
+                             else g_kick_peer = 0, g_kick_address = "coop", g_kick_until = now + 4;
+                         }});
+            if (armed) v.back().tint = kFlame;
+        } else {
+            v.push_back({kLine, number + s.name + (s.me ? "  (you)" : ""), status});
+        }
+    }
+
+    // who plays whom: each player picks their own (a multiplayer character a mission does not carry plays as Bond)
+    const auto characterName = [](int id) -> std::string {
+        if (id < 0) return "Mission's Bond";
+        const std::string n = nf::CharacterName(id);
+        return n.empty() ? "Character " + std::to_string(id + 1) : n;
+    };
+    v.push_back({kHeading, "Characters"});
+    for (int i = 0; i < 2; i++) {
+        const nf::CoopSlot& s = c.slots[i];
+        if (!s.present) continue;
+        const std::string label = std::to_string(i + 1) + "  " + s.name;
+        if (s.me) {
+            v.push_back({kChoice, label + "  (you)", characterName(s.character),
+                         "The character you play. Left / Right (or a click) changes it. A character the mission does not "
+                         "carry plays as Bond.",
+                         !busy, [i](int d) { nf::CoopLobbyCharacter(i, d); }});
+        } else {
+            v.push_back({kLine, label, characterName(s.character)});
+        }
+        if (nf::menu_theme != 1) v.back().portrait = s.character;
+    }
+
+    v.push_back({kHeading, "Mission"});
+    const std::string mission = nf::CoopMissionName(c.mission);
+    const char* difficulty = c.difficulty <= 1 ? "Operative" : c.difficulty == 2 ? "Agent" : "00 Agent";
+    if (c.host) {
+        v.push_back({kChoice, "Mission", mission, "The mission both players start. Left / Right (or a click) changes it.", !busy,
+                     [](int d) { nf::CoopLobbyMission(d); }});
+        v.push_back({kChoice, "Difficulty", difficulty, "The difficulty both players play on.", !busy,
+                     [](int d) { nf::CoopLobbyDifficulty(d); }});
+        v.push_back({kChoice, "Friendly fire", c.friendly_fire ? "On" : "Off",
+                     "On: the players' shots hurt each other. Off: they pass through.", !busy,
+                     [on = c.friendly_fire](int) { nf::CoopLobbyFriendlyFire(!on); }});
+    } else {
+        v.push_back({kLine, "Mission", mission});
+        v.push_back({kLine, "Difficulty", difficulty});
+        v.push_back({kLine, "Friendly fire", c.friendly_fire ? "On" : "Off"});
+        line("The host chooses the mission and difficulty.", kMuted);
+    }
+
+    // the name this PC plays under (the codename chosen last, or what is typed here)
+    if (!g_name_read) std::snprintf(g_name, sizeof g_name, "%s", nf::MultiplayerName().c_str()), g_name_read = true;
+    if (ImGui::GetActiveID() != ImGui::GetID("##Your name") && *g_name && nf::MultiplayerName() != g_name)
+        nf::SetMultiplayerName(g_name);
+    nf::CoopLobbyName(g_name);
+    v.push_back({kHeading, "You"});
+    Item name{kField, "Your name", "", "The name the other player sees."};
+    name.text = g_name, name.size = sizeof g_name, name.free_text = true, name.hint = "your name";
+    v.push_back(name);
+
+    if (c.host) {
+        v.push_back({kButton, "Start mission", c.can_start || busy ? "" : "Waiting for a ready player",
+                     "Start the mission for both players. Both copies of the game restart for it, then the mission begins.", c.can_start,
+                     [](int) { nf::CoopLobbyStart(); }});
+    } else {
+        const bool ready = other.ready;
+        v.push_back({kButton, ready ? "Not ready" : "Ready", "",
+                     ready ? "Take your ready back." : "Tell the host you are ready. The host starts the mission once everyone is.",
+                     c.connected && !busy, [ready](int) { nf::CoopLobbyReady(!ready); }});
+    }
+    v.push_back({kButton, "Leave lobby", "", "Close the lobby and go back to the lists.", !c.starting, [](int) { LeaveLobby(); }});
+    line("Both PCs need a saved profile: choose a codename in the main menu first.", kMuted);
+    if (c.host) {
+        if (!c.listing.empty()) line(c.listing, kMuted);
+        has_share = true, share_port = c.port;
+    }
+}
+
 std::vector<Item> Build(const nf::LanState& lan, bool& has_share, uint16_t& share_port, Section section) {
-    static bool story = false, publish = false;
+    static bool story = false, publish = false, list_coop = true;
     static char address[48]{}, port[12]{};
     static bool init = false;
     if (!init) {
@@ -295,6 +430,10 @@ std::vector<Item> Build(const nf::LanState& lan, bool& has_share, uint16_t& shar
     auto line = [&](std::string t, ImU32 tint = 0) { v.push_back({kLine, std::move(t)}); v.back().tint = tint; };
     has_share = false;
     using R = nf::DirectRequest;
+    if (nf::CoopLobbyActive()) {
+        Lobby(v, line, has_share, share_port);
+        return v;
+    }
     if (app::LocalTest()) {
         v.push_back({kHeading, "Local test"});
         line(std::string(app::TestRole() == app::LocalRole::Host ? "Host" : "Client") + " on 127.0.0.1");
@@ -404,26 +543,43 @@ std::vector<Item> Build(const nf::LanState& lan, bool& has_share, uint16_t& shar
                          "Others see this game in the launcher's server browser while you host. Needs the port open from the internet.",
                          true, [](int) { publish = !publish; }});
         }
+        if (hosting && story) {
+            v.push_back({kChoice, "List on master server", list_coop ? "On" : "Off",
+                         "Others see this co-op lobby in the Join list, marked Co-op. Needs the port open from the internet.",
+                         true, [](int) { list_coop = !list_coop; }});
+        }
         const bool ready = nf::DirectMenuReady();
-        const bool can_list = !hosting || !publish || story || (number >= 1000 && !app::Get().master_url.empty());
+        const bool listing = hosting && (story ? list_coop : publish);
+        const bool can_list = !listing || (number >= 1000 && !app::Get().master_url.empty());
+        const bool lobby_ready = !app::LocalTest() && !netplay::Active() && !nf::NetOn();
         if (!valid) line("Enter a UDP port from 1 to 65535.", kFlame);
         else if (joining && *address && !has_ip) line("Enter four numbers, for example 192.168.1.24.", kFlame);
         if (!can_list) line("Listing needs a master server and a port of 1000 or more.", kFlame);
-        if (!ready) line("Host or join from the main menu or Multiplayer. You can fill this in first.", kMuted);
-        if (story) line("Both players restart NightFire to connect. The host controls the menus.", kMuted);
+        if (!ready && !story) line("Host or join from the main menu or Multiplayer. You can fill this in first.", kMuted);
+        if (story) line("Co-op opens a lobby here: pick the mission, ready up, then both PCs restart into it.", kMuted);
         const uint16_t p16 = uint16_t(number);
         const std::string addr(address);
         if (hosting)
-            v.push_back({kButton, story ? "Host co-op (restart)" : "Host game", "",
-                     story ? "Start hosting co-op on this PC." : "Open the lobby. Choose your character and set up the match while players join.",
-                     ready && valid && can_list, [=](int) {
-                         nf::RequestDirect({story ? R::HostCoop : R::Host, {}, 0, p16, publish});
+            v.push_back({kButton, story ? "Host co-op lobby" : "Host game", "",
+                     story ? "Open a co-op lobby on this PC. The other player joins it, you pick the mission and start."
+                           : "Open the lobby. Choose your character and set up the match while players join.",
+                     (story ? lobby_ready : ready) && valid && can_list, [=](int) {
+                         if (story) {
+                             nf::CoopLobbyHost(p16, list_coop);
+                             g_focus = 0, g_followed = -1, g_focus_field = false;
+                             return;
+                         }
+                         nf::RequestDirect({R::Host, {}, 0, p16, publish});
                          g_open = false, g_release = true;
                      }});
         if (joining)
-            v.push_back({kButton, story ? "Join co-op (restart)" : "Join by IP", "", "Join the host at the address and port above.",
-                     ready && valid && has_ip, [=](int) {
-                         nf::RequestDirect({story ? R::JoinCoop : R::Join, addr, ip_value, p16, false});
+            v.push_back({kButton, story ? "Join co-op lobby" : "Join by IP", "", "Join the host at the address and port above.",
+                     (story ? lobby_ready : ready) && valid && has_ip, [=](int) {
+                         if (story) {
+                             JoinLobby(ip_value, p16);
+                             return;
+                         }
+                         nf::RequestDirect({R::Join, addr, ip_value, p16, false});
                          g_open = false, g_release = true;
                      }});
     }
@@ -515,10 +671,21 @@ void Panel() {
     dl->AddRectFilled({0, 0}, {W, H}, Alpha(kInk, 150));
     const float pw = Backdrop(dl, W, H, now);
     const nf::LanState lan = nf::LanStatus();
-    const bool session = app::LocalTest() || lan.on || netplay::Active();
+    // a joined player whose lobby ended (removed by the host, the host closed it, the connection lost): told so, and back
+    // to the lists, not left in a lobby that is gone
+    if (nf::CoopLobbyActive()) {
+        const nf::CoopLobbyInfo gone = nf::CoopLobby();
+        if (gone.ended && !gone.host) {
+            nf::ShowNotice(gone.removed ? "Removed by the host" : "Co-op lobby",
+                           gone.removed ? "You were removed from the co-op lobby." : gone.message, 6000);
+            LeaveLobby();
+        }
+    }
+    const bool lobby = nf::CoopLobbyActive();
+    const bool session = app::LocalTest() || lan.on || netplay::Active() || lobby;
     const float x0 = 112 * s, rw = session || nf::menu_theme == 1 ? pw - x0 - 96*s : std::min(960*s, W - x0*2);
     Tracked(dl, bold, fs * 0.92f, {x0, 64 * s}, kEmber, "NIGHTFIRE", 4 * s);
-    Tracked(dl, title, 74 * s, {x0 - 3 * s, 98 * s}, kPaper, "MULTIPLAYER", 3 * s);
+    Tracked(dl, title, 74 * s, {x0 - 3 * s, 98 * s}, kPaper, lobby ? "CO-OP" : "MULTIPLAYER", 3 * s);
     dl->AddRectFilledMultiColor({x0, 188 * s}, {x0 + 220 * s, 192 * s}, kEmber, Alpha(kFlame, 40), Alpha(kFlame, 40), kEmber);
 
     bool changed = false;
@@ -768,7 +935,11 @@ void Panel() {
                    : "[Enter] Select [Up/Down] Move [Left/Right] Change [Ctrl+Tab] Switch tab [Esc] Close");
     if ((on_back && click) || (right_click && !typing)) close = true;
     ImGui::End();
-    if (close) {
+    if (close && lobby) {
+        // Back inside a lobby leaves it (the lists again); once the mission is starting it cannot be left
+        if (!nf::CoopLobby().starting) LeaveLobby();
+        if (typing) ImGui::ClearActiveID();
+    } else if (close) {
         g_open = false, g_release = true;
         if (typing) ImGui::ClearActiveID();
     }
@@ -803,7 +974,7 @@ void OnlineOpen(bool open) {
     if (open) {
         g_focus = 0, g_focus_field = false, g_kick_peer = -1, g_name_read = false;
         // the games to join: this network searched (the game's thread sends the queries) and the online list fetched
-        if (!app::LocalTest() && !netplay::Active() && !NetOn()) OnlineRefresh(), NetSearch(true);
+        if (!app::LocalTest() && !netplay::Active() && !NetOn() && !CoopLobbyActive()) OnlineRefresh(), NetSearch(true);
     } else {
         g_release = true;
         if (!app::LocalTest() && !NetOn()) NetSearch(false);

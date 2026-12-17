@@ -27,6 +27,16 @@ bool TightMovement() {
     return NetMovement(host) ? host : tight_movement;
 }
 bool CanChangeMovement() { return !netplay::Active() && !NetGuest(); }
+
+// story co-op's rules: in a network game the host's (they travel in the handshake, SessionRules bits 1 to 4), else
+// this PC's settings
+namespace {
+bool CoopRule(uint32_t bit, bool setting) { return netplay::Active() ? (netplay::SessionRules() & bit) != 0 : setting; }
+}
+bool CoopFriendlyFire() { return CoopRule(2, coop_friendly_fire); }
+bool CoopLeash() { return CoopRule(4, coop_leash); }
+bool CoopRespawn() { return CoopRule(8, coop_respawn); }
+bool CoopSide() { return CoopRule(16, coop_side); }
 }
 
 X86_EXTERN_FUNC(__imp__sub_000A9990);

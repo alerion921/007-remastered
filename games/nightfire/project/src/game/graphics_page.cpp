@@ -848,7 +848,10 @@ void EnterCoop(X86Context& ctx, uint32_t player) {
 // Co-op kept; true when Network: Join's page is to open (the joining is done there)
 bool KeepCoop(X86Context& ctx, uint32_t player, bool live = false) {
     uint32_t mode = ChoiceValue(ctx, player, kCoopMode), split = ChoiceValue(ctx, player, kCoopSplit);
-    if (mode <= 3) nf::coop = mode >= 1;  // network co-op: split screen co-op over the SDK's lockstep netplay
+    // Network: Host and Join open the co-op lobby (the Online page) and change nothing that is kept: the restart into
+    // the network game comes from the lobby, once both are ready
+    const bool lobby_route = (mode == 2 || mode == 3) && !netplay::Active();
+    if (mode <= 3 && !lobby_route) nf::coop = mode >= 1;  // network co-op: split screen co-op over the SDK's lockstep netplay
     if (split <= 1) nf::coop_side = split == 1;
     nf::coop_friendly_fire = ReadOption(ctx, player, kCoopFF, kOffOn) > 0;
     nf::coop_leash = ReadOption(ctx, player, kCoopNear, kOffOn) > 0;
@@ -860,14 +863,18 @@ bool KeepCoop(X86Context& ctx, uint32_t player, bool live = false) {
          mode == 2 ? "network host" : mode == 3 ? "network join" : nf::coop ? "split screen" : "off",
          nf::coop_side ? "side by side" : "one above the other", nf::coop_friendly_fire, nf::coop_leash, nf::coop_respawn);
     if (live) return false;  // changing a choice must never restart or join a network session
-    // network: the game started again in lockstep (every copy runs the whole game, only the controllers travel:
-    // core/netplay.h), from the title, the host's controller playing player 1, the joiner's player 2; leaving it the same
     const bool want = mode == 2 || mode == 3, now = netplay::Active();
     if (mode > 3 || (!want && !now) || (want && now && (mode == 2) == (netplay::Me() == 0))) return false;
     if (mode == 3) return true;  // the host chosen on Network: Join's page (JoinNetwork)
-    std::string spec = mode == 2 ? "host" : "";
-    nf::SetEnv("XBE_NETPLAY", spec.empty() ? nullptr : spec.c_str());
-    LOGR("nightfire: Co-op: restarting %s", spec.empty() ? "without network play" : ("for network play: " + spec).c_str());
+    if (mode == 2 && !now) {  // Network: Host: a lobby for the other player to join, the mission chosen in it
+        nf::CoopLobbyHost(uint16_t(nf::game_port), true);
+        nf::OnlineOpen(true);
+        LOGR("nightfire: Co-op: lobby opened from the Co-op page");
+        return false;
+    }
+    // leaving the network game (or its other side chosen): the game started again on its own, the lobby's settings dropped
+    nf::CoopEnvClear();
+    LOGR("nightfire: Co-op: restarting without network play");
     kernel::Relaunch("Nightfire");
     return false;
 }
@@ -932,6 +939,12 @@ void EnterJoin(X86Context& ctx, uint32_t player) {
          port);
 }
 void JoinNetwork(const std::string& spec) {
+    uint32_t octets[4];
+    uint16_t port = 0;
+    if (!ParseAddress(spec, octets, port)) {
+        LOGR("nightfire: Co-op: '%s' is not an address", spec.c_str());
+        return;
+    }
     {
         std::lock_guard<std::recursive_mutex> lock(app::UiLock());
         app::Get().join_ip = spec;
@@ -939,9 +952,9 @@ void JoinNetwork(const std::string& spec) {
     }
     netplay::StopFindingHosts();
     g_join_open = false;
-    nf::SetEnv("XBE_NETPLAY", spec.c_str());
-    LOGR("nightfire: Co-op: restarting for network play: %s", spec.c_str());
-    kernel::Relaunch("Nightfire");
+    LOGR("nightfire: Co-op: joining the lobby at %s", spec.c_str());
+    nf::CoopLobbyJoin(octets[0] | octets[1] << 8 | octets[2] << 16 | octets[3] << 24, port);  // (network order, as NetJoin's)
+    nf::OnlineOpen(true);
 }
 bool JoinActivate(X86Context& ctx, uint32_t player, uint32_t on) {
     for (uint32_t i = 0; i < kJoinHosts; i++) {
@@ -1321,7 +1334,7 @@ std::vector<nf::LanServer> g_net_shown;
 void ShowServers(X86Context& ctx, uint32_t player) {
     g_net_shown = nf::NetServers();
     g_net_labels.clear();
-    for (const auto& sv : g_net_shown) g_net_labels.push_back(sv.label);
+    for (const auto& sv : g_net_shown) g_net_labels.push_back(sv.coop ? nf::CoopTitle(sv.label) + "  (Co-op)" : sv.label);
     std::vector<std::pair<const char*, uint32_t>> items;
     for (size_t i = 0; i < g_net_labels.size(); i++) items.push_back({g_net_labels[i].c_str(), uint32_t(i)});
     if (items.empty()) items.push_back({"Searching...", 0});
@@ -1340,16 +1353,19 @@ void ShowOnline(X86Context& ctx, uint32_t player) {
     g_online_lan = nf::NetServers();
     g_online_labels.clear();
     for (const auto& sv : g_online_lan) {  // "PC - map, N players" as "LAN  PC  map  N", the online list's width
-        std::string text = sv.label, pc = text, map, players;
+        std::string text = nf::CoopTitle(sv.label), pc = text, map, players;
         if (size_t dash = text.find(" - "); dash != std::string::npos) pc = text.substr(0, dash), text = text.substr(dash + 3);
         if (size_t comma = text.find(", "); comma != std::string::npos) map = text.substr(0, comma), players = text.substr(comma + 2);
         if (size_t sp = players.find(' '); sp != std::string::npos) players = players.substr(0, sp);
-        g_online_labels.push_back("LAN  " + pc + "  " + (map.empty() ? text : map) + "  " + players);
+        g_online_labels.push_back("LAN  " + pc + "  " + (sv.coop ? "Co-op" : map.empty() ? text : map) + "  " + players);
     }
     for (const auto& sv : g_online_shown) {
         char label[160];
-        std::snprintf(label, sizeof label, "%s  %s  %d/%d  %s", sv.name.c_str(), sv.map.c_str(), sv.players, sv.max,
-                      sv.mode.c_str());
+        if (nf::CoopListing(sv))
+            std::snprintf(label, sizeof label, "%s  Co-op  %d/2", nf::CoopTitle(sv.name).c_str(), sv.players);
+        else
+            std::snprintf(label, sizeof label, "%s  %s  %d/%d  %s", sv.name.c_str(), sv.map.c_str(), sv.players, sv.max,
+                          sv.mode.c_str());
         g_online_labels.push_back(label);
     }
     std::vector<std::pair<const char*, uint32_t>> items;
@@ -1395,6 +1411,12 @@ bool NetActivate(X86Context& ctx, uint32_t player, uint32_t on) {
         const uint32_t i = ChoiceValue(ctx, player, kNetOnline);
         if (i < g_online_lan.size()) {  // a LAN game
             const nf::LanServer lan = g_online_lan[i];
+            if (lan.coop) {  // a story co-op lobby: joined in the lobby panel, this page stays under it
+                nf::CoopLobbyJoin(lan.ip, lan.port);
+                nf::OnlineOpen(true);
+                LOGR("nightfire: Netplay: joining LAN co-op lobby %s", lan.label.c_str());
+                return true;
+            }
             nf::NetSearch(false), g_net_open = false;
             nf::NetJoin(lan.ip, lan.port);
             nf::OpenNetworkLobby(ctx, player);
@@ -1406,6 +1428,12 @@ bool NetActivate(X86Context& ctx, uint32_t player, uint32_t on) {
             return true;
         }
         const nf::OnlineServer sv = g_online_shown[i - g_online_lan.size()];
+        if (nf::CoopListing(sv)) {
+            nf::CoopLobbyJoin(sv.ip, sv.port);
+            nf::OnlineOpen(true);
+            LOGR("nightfire: Netplay: joining online co-op lobby %s at %s:%u", sv.name.c_str(), sv.address.c_str(), sv.port);
+            return true;
+        }
         nf::NetSearch(false), g_net_open = false;
         nf::NetJoin(sv.ip, sv.port);
         nf::OpenNetworkLobby(ctx, player);
@@ -1419,6 +1447,12 @@ bool NetActivate(X86Context& ctx, uint32_t player, uint32_t on) {
             return true;
         }
         nf::LanServer sv = g_net_shown[i];
+        if (sv.coop) {
+            nf::CoopLobbyJoin(sv.ip, sv.port);
+            nf::OnlineOpen(true);
+            LOGR("nightfire: Netplay: joining co-op lobby %s", sv.label.c_str());
+            return true;
+        }
         nf::NetSearch(false), g_net_open = false;
         nf::NetJoin(sv.ip, sv.port);
         nf::OpenNetworkLobby(ctx, player);
@@ -1878,7 +1912,7 @@ void SettingsLiveFrame(X86Context& ctx) {
     } restore{ctx, ctx};
     static uint32_t last_page = 0, last_key = 0;
     static std::vector<std::pair<uint32_t, uint32_t>> last_values;
-    const uint32_t pw = MenuUp() ? R32(0x25F1D0 + 0x1BC) : 0;
+    const uint32_t pw = MenuUp() ? R32(MenuContext() + 0x1BC) : 0;
     const uint32_t page = pw && mem::IsCommitted(pw + 0xAC) ? R32(pw + 0x18) : 0;
     const bool shared = page == kStylePage &&
         (g_style_rows == kMorePage || g_style_rows == kMore2Page || g_style_rows == kHudPage || g_style_rows == kEffectsPage ||
@@ -1945,26 +1979,24 @@ void ApplyDirect(X86Context& ctx) {
     }
     const bool story = req->action == DirectRequest::HostCoop || req->action == DirectRequest::JoinCoop;
     const bool hosting = req->action == DirectRequest::Host || req->action == DirectRequest::HostCoop;
+    if (story) {  // story co-op: the lobby (the Online page), the restart into the network game comes from it
+        if (hosting) CoopLobbyHost(req->port, req->publish);
+        else CoopLobbyJoin(req->ip, req->port);
+        OnlineOpen(true);
+        LOGR("nightfire: co-op lobby %s from the multiplayer menu", hosting ? "opened" : "joined");
+        return;
+    }
     const std::string spec = (hosting ? "host" : req->address) + ":" + std::to_string(req->port);
     {
         std::lock_guard<std::recursive_mutex> lock(app::UiLock());
         game_port = req->port;
         netplay::SetDefaultPort(req->port);
         if (!hosting) app::Get().join_ip = spec;
-        if (story) coop = true;
         app::Save();
     }
     const uint32_t player = g_net_open ? g_net_player : 0;
     NetSearch(false);
     g_net_open = false;
-    if (story) {
-        NetStop();
-        netplay::StopFindingHosts();
-        SetEnv("XBE_NETPLAY", spec.c_str());
-        LOGR("nightfire: F1: restarting for co-op %s", spec.c_str());
-        kernel::Relaunch("Nightfire");
-        return;
-    }
     if (hosting) NetHost(req->publish);
     else NetJoin(req->ip, req->port);
     LOGR("nightfire: F1: multiplayer %s", spec.c_str());
@@ -2002,7 +2034,14 @@ void LauncherJoin() {
     }
     LOGR("nightfire: joining %s:%d from the launcher's server list", address.c_str(), port);
     app::Get().join_ip = address + ":" + std::to_string(port);
-    nf::RequestDirect({nf::DirectRequest::Join, address, ip, uint16_t(port), false});
+    const char* coop_join = std::getenv("NF_JOIN_COOP");  // the list's row was a story co-op lobby
+    const bool lobby = coop_join && *coop_join == '1';
+#ifdef _WIN32
+    _putenv_s("NF_JOIN_COOP", "");
+#else
+    unsetenv("NF_JOIN_COOP");
+#endif
+    nf::RequestDirect({lobby ? nf::DirectRequest::JoinCoop : nf::DirectRequest::Join, address, ip, uint16_t(port), false});
 }
 
 // each frame (nf::LanFrame): the games found shown as they come and go, outside the menu's update

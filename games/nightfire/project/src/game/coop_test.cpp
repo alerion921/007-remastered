@@ -82,6 +82,8 @@ X86_FUNC(sub_0006CF50) {  // the players' pads read, each frame (menus too): the
     if (next == 0x7000048 && g_game_side != 0xFFFFFFFF) kernel::W32(0x1F660C, g_game_side), g_game_side = 0xFFFFFFFF;
     // back to the front end: one human and one character again (the mission's choice raises them for the next)
     if (next == 0x7000048 && kernel::R32(kHumans) == 2 && CoopTest()) kernel::W32(kHumans, 1), kernel::W32(kMode, 1);
+    nf::CoopAutoStart(ctx);
+    next = kernel::R32(kNextLevel);  // the auto start may have chosen the mission
     nf::CoopFrame(ctx);
     nf::TeleportTest();
     nf::CollectTextures(ctx);
@@ -143,8 +145,8 @@ void SplitScreen(X86Context& ctx) {
     // side by side as the setting asks: the game's own flag (0x25190 halves the views' aspect by it), kept for the
     // level and put back at the front end
     if (g_game_side == 0xFFFFFFFF) g_game_side = kernel::R32(0x1F660C);
-    kernel::W32(0x1F660C, nf::coop_side ? 1 : 0);
-    bool side = nf::coop_side;
+    const bool side = nf::CoopSide();
+    kernel::W32(0x1F660C, side ? 1 : 0);
     uint32_t w = side ? kHalfW : kFullW, h = side ? kFullH : kHalfH;
     kernel::CallGuest(ctx, 0x25B80, {0, 0, 0, w, h});
     kernel::CallGuest(ctx, 0x25B80, {1, side ? kHalfW : 0, side ? 0 : kHalfH, w, h});

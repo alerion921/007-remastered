@@ -3,6 +3,7 @@
 // Netplay page opens. A server joins by its address (nf::NetJoin, the same as a LAN host), and the game answers the
 // master's own check, so a server listed is one that answered.
 #include <atomic>
+#include <cctype>
 #include <cstdlib>
 #include <mutex>
 #include <string>
@@ -105,4 +106,19 @@ std::string OnlineStatus() {
 }
 
 bool OnlineSearching() { return g_online_busy.load(); }
+
+namespace {
+constexpr const char kCoopMark[] = " (Co-op)";
+}
+// (a master server may drop the mode a host announced: the host's name carries the mark too)
+bool CoopListing(const OnlineServer& sv) {
+    std::string mode;
+    for (char c : sv.mode) mode += char(std::tolower(static_cast<unsigned char>(c)));
+    return mode == "coop" || mode == "co-op" || sv.name.find(kCoopMark) != std::string::npos;
+}
+std::string CoopTitle(std::string text) {
+    const size_t at = text.find(kCoopMark);
+    if (at != std::string::npos) text.erase(at, sizeof kCoopMark - 1);
+    return text;
+}
 }  // namespace nf

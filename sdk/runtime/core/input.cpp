@@ -557,8 +557,10 @@ Pad Poll(int port) {
     {
         std::lock_guard lock(g_lock);
         UpdatePads();
-        // A physical controller must not drive both halves of a same-PC test.
-        if (SDL_Gamepad* pad = app::LocalTest() && !GameFocused() ? nullptr : PadOf(port, s)) {
+        // A physical controller must not drive both halves of a same-PC test (or of two games running side by side
+        // in lockstep co-op): only the game in front has it.
+        const bool background = (app::LocalTest() || netplay::Active()) && !GameFocused();
+        if (SDL_Gamepad* pad = background ? nullptr : PadOf(port, s)) {
             p.connected = true;
             ReadPad(pad, in);
         }
@@ -570,7 +572,7 @@ Pad Poll(int port) {
     }
     // a steering wheel plays as controller 1 too, by its own button map (the settings window's Wheel tab)
     float wheel[kControls] = {};
-    if (port == 0 && (!app::LocalTest() || GameFocused()) && WheelRead(wheel, &p.wheel)) {
+    if (port == 0 && (!(app::LocalTest() || netplay::Active()) || GameFocused()) && WheelRead(wheel, &p.wheel)) {
         p.connected = true;
         for (int c = 0; c < kControls; c++) {
             out[c] = std::max(out[c], wheel[c]);

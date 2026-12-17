@@ -79,6 +79,9 @@ float FovScale() {
 }  // namespace nf
 
 namespace {
+bool g_lobby_forced = false;     // the co-op lobby started this run, with co-op and its own full screen forced on
+bool g_lobby_settings[2] = {};   // what the player's settings had for those two (SaveKeys writes them back, not the forced)
+bool g_lobby_borderless = false; // the window the player keeps in a window was made borderless for this run (SaveKeys writes it back)
 // after the settings load: the harness's environment overrides them; each setting in effect is logged
 void Init() {
     // Discord Rich Presence: this game's application on Discord's developer portal (a setting of the same name overrides it)
@@ -109,9 +112,29 @@ void Init() {
         nf::skip_intro = nf::skip_paris = true;
         if (nf::coop) nf::own_view = true;
     }
+    // the co-op lobby (src/game/coop_lobby.cpp) started this run: story co-op with each PC's own full screen, the
+    // host's friendly fire choice from the lobby (not saved to the settings)
+    const char* lobby = std::getenv("XBE_COOP_LOBBY");
+    const bool coop_lobby = lobby && *lobby == '1';
+    bool lobby_fire = nf::coop_friendly_fire;
+    if (coop_lobby) {
+        g_lobby_forced = true, g_lobby_settings[0] = nf::coop, g_lobby_settings[1] = nf::own_view;
+        nf::coop = nf::own_view = true;
+        // a co-op played over the network fills this PC's screen with its own player's view: a windowed setting goes
+        // borderless for the run (not when both copies are on this PC, a test, where each keeps its window)
+        const char* same = std::getenv("XBE_COOP_SAMEPC");
+        if (!app::LocalTest() && !(same && *same == '1') && app::Get().display_mode == app::DisplayMode::Windowed) {
+            app::Get().display_mode = app::DisplayMode::Borderless;
+            g_lobby_borderless = true;
+        }
+        if (const char* e = std::getenv("XBE_COOP_FF"); e && *e) lobby_fire = *e == '1';
+        LOGR("nightfire: co-op lobby start: friendly fire %s", lobby_fire ? "on" : "off");
+    }
     netplay::SetStateHash(nf::NetStateHash);
     if (const char* e = std::getenv("NF_TIGHT_MOVEMENT"); e && *e) nf::tight_movement = *e == '1';
-    netplay::SetSessionRules(nf::tight_movement ? 1u : 0u);
+    // the host's rules, which the client takes from the handshake (nf::CoopFriendlyFire and the others read them)
+    netplay::SetSessionRules((nf::tight_movement ? 1u : 0u) | (lobby_fire ? 2u : 0u) | (nf::coop_leash ? 4u : 0u) |
+                             (nf::coop_respawn ? 8u : 0u) | (nf::coop_side ? 16u : 0u));
     // the water shader's surfaces (texture pack keys; found with XBE_WATER_TEST): Phoenix Base's pit, a 64x64 grey
     // ripple animated through 12 pictures (more frames are followed as they change in place)
     static constexpr uint64_t kWater[] = {
@@ -233,6 +256,13 @@ void LoadKeys(const void* table) {
 
 void SaveKeys(void* table) {
     toml::table& t = *static_cast<toml::table*>(table);
+    // a run the co-op lobby started has co-op and its own full screen forced on: not what the player's settings say
+    if (g_lobby_forced) {
+        t.insert_or_assign("coop", g_lobby_settings[0]);
+        t.insert_or_assign("own_view", g_lobby_settings[1]);
+        if (g_lobby_borderless && app::Get().display_mode == app::DisplayMode::Borderless)
+            t.insert_or_assign("display_mode", "windowed");
+    }
     if (nf::kDriving) {
         // the runtime wrote this exe's as [keys]
         if (toml::table* mine = t["keys"].as_table()) {

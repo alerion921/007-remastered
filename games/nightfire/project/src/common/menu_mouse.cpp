@@ -414,7 +414,7 @@ void MenuMouse(int port, input::Pad& p) {
         const uint32_t page = FrontPage();
         if (!menu || page == 0x40000002) in_pause = false;
         else if (page == 0x4000004B) in_pause = true;
-        if (in_pause && NetOn()) PauseHold(p);
+        if (in_pause && (NetOn() || netplay::Active())) PauseHold(p);
     }
     // the arrows in the menus as a PC's keys repeat: a press steps once, and only a key held past kRepeat steps on.
     // The game repeats a held d-pad after about a quarter of a second, which an ordinary key press outlasts (the
@@ -437,6 +437,19 @@ void MenuMouse(int port, input::Pad& p) {
     if (!KeyHeld(0x1B) && !(held & 2)) g_esc_held = false;
     if (!KeyHeld(0x1B)) esc_from_play = false;
     else if (!menu || g_esc_held) esc_from_play = true;
+    // An Esc that went Back (or resumed) in a menu is not the pause's Start once the menu is gone: the menus took the
+    // key's Start away, so held on past the close it came back as a fresh press and opened the pause again
+    static bool esc_swallow = false;
+    if (!KeyHeld(0x1B)) esc_swallow = false;
+    else if (menu && !esc_from_play) esc_swallow = true;
+    if (!menu && esc_swallow && input::KeyboardPlays()) {
+        const auto start_keys = input::ControlKeys(input::kStart);
+        if (start_keys[0] == 0x1B || start_keys[1] == 0x1B) p.buttons = uint16_t(p.buttons & ~(1u << input::kStart));
+    }
+    // the pause closes on Start, which an online match plays a few frames after the press (the pad goes through the
+    // other copy first): Esc or Back again before it has closed was a second Start, and opened it again
+    static int64_t resume_at = -1;
+    if (!menu) resume_at = -1;
     if (menu) {
         // Enter: A, confirm and forward (the title's Start); not while still held from entering a typed name
         const bool enter_down = KeyHeld(0x0D);
@@ -482,8 +495,13 @@ void MenuMouse(int port, input::Pad& p) {
             // resume, once per press
             static bool pause_b_was = false;
             if (page == 0x4000004B && b) {
+                constexpr int64_t kResumeWait = 2000;  // ms
                 p.analog[input::kB - input::kA] = 0;
-                if (!pause_b_was) Press(p, input::kStart);
+                const bool resuming = resume_at >= 0 && now - resume_at < kResumeWait;
+                if (!pause_b_was && !resuming) {
+                    Press(p, input::kStart);
+                    resume_at = now;
+                }
             }
             pause_b_was = page == 0x4000004B && b;
             b_was = b;
