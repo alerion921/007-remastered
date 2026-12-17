@@ -357,6 +357,7 @@ void QuickFrame(X86Context& ctx);
 void QueuePress(int control);           // a press of ours on controller 1 (Driving.xbe's do nothing)
 void QueuedPresses(input::Pad& p);      // MenuMouse: them played
 bool RestartChosen(X86Context& ctx, uint32_t list);  // A on the pause screen's RESTART: its question answered yes at once
+bool Suicide(uint32_t player);  // the pause screen's SUICIDE in a match: the local player dies as the game has it (the respawn is the game's)
 bool MultiplayerMatch();       // a multiplayer match is on (bots or split screen, or a network game), not a mission (default.xbe)
 uint32_t PauseRestartLabel();  // the pause choices' RESTART text handle, 0 until a level's pause page has been read (src/game/pc_settings_item.cpp)
 const char* MissionName(uint32_t level);  // src/common/achievement_set.cpp: "The Exchange", null for none

@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "core/input.h"
 #include "core/log.h"
 #include "kernel/kernel.h"
 #include "kernel/memory.h"
@@ -395,7 +396,17 @@ X86_FUNC(sub_0008E320) {
         if (!w || message != kActivate || R32(w + 0x18) != kPauseItem || R32(w + 0x20) != kPauseChoices) continue;
         uint32_t eax = ctx.eax, chosen = kernel::CallGuest(ctx, kSetWidget, {w, kMsgRead, 0, 0}) & 0xFF;
         ctx.eax = eax;
-        if (chosen == 1) {  // RESTART: its question answered at once (src/game/quick_keys.cpp)
+        if (chosen == 1) {
+            if (nf::MultiplayerMatch()) {
+                // SUICIDE: not the game's restart (it asks, and in a match it restarts the match for everyone): the
+                // pause screen closes and the player dies as the game has it (src/game/lan_play.cpp)
+                const uint32_t player = R32(ctx.esp + 4) & 0xFF;
+                if (nf::Suicide(player)) nf::QueuePress(input::kStart);
+                ctx.eax = 1;
+                ctx.esp += 4;
+                return;
+            }
+            // RESTART: its question answered at once (src/game/quick_keys.cpp)
             __imp__sub_0008E320(ctx, base);
             nf::RestartChosen(ctx, w);
             return;

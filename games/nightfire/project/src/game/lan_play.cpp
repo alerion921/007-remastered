@@ -3125,6 +3125,28 @@ int LanDamage(uint32_t pair, uint32_t hit) {
     if (said++ < 5) LOGR("nightfire: LAN: our slot %d hit %u:%u: sent to its copy", sslot, vpeer, vlocal);
     return sslot < kFirstBot ? 2 : 1;  // our player's hit: its mark
 }
+
+// the pause screen's SUICIDE in a match (src/game/pc_settings_item.cpp): the local player's own death, through the
+// game's own path: a lethal record from the player's own stand-in projectile goes into its hit list just before its
+// next update (Inject), so the death, the respawn and the score (a death of one's own costs a point) are the game's,
+// and the other copies hear of it from WatchDeaths. false when there is no one to kill (dead already, or none)
+bool Suicide(uint32_t player) {
+    if (player >= uint32_t(kFirstBot)) return false;
+    uint32_t obj = Live(SlotObject(int(player)));
+    if (!obj || g_pending.count(obj)) return false;
+    uint32_t data = R32(obj + 0xBC);
+    if (!Mapped(data, 0x828) || !(GetF(data + 0x824) > 0)) return false;
+    Pending p{StandIn(obj, WeaponEntry(obj)), 0x3F800000, {}};
+    const float damage = 100000.0f;
+    std::memcpy(p.node, &damage, 4);
+    std::memcpy(p.node + 4, &p.time, 4);  // the record's +0xC: the hit's place along its ray, 1.0 as a touch
+    for (int k = 0; k < 3; k++) std::memcpy(p.node + 8 + k * 4, kernel::HostPtr(obj + kPos + k * 4), 4);  // where
+    const uint16_t any_zone = 0xFFFF;  // no zone: the damage as it is (no head or limb scale)
+    std::memcpy(p.node + 0x3E, &any_zone, 2);
+    g_pending[obj].push_back(p);
+    LOGR("nightfire: Suicide: player %u (health %.1f)", player, GetF(data + 0x824));
+    return true;
+}
 }  // namespace nf
 
 X86_EXTERN_FUNC(__imp__sub_000341C0);
@@ -3210,15 +3232,16 @@ X86_FUNC(sub_000AB450) {
     uint32_t obj = R32(ctx.esp + 4);
     __imp__sub_000AB450(ctx, base);
     nf::CoopHits(obj);  // story co-op: the other player's rounds (friendly fire)
-    if (!g_on) return;
-    // a round from a puppet (another copy's shot, replayed for its tracer) does nothing: its copy sends the hits
-    for (uint32_t n = R32(obj + kHitList), guard = 0; n && guard < 64; n = R32(n + 4), guard++) {
-        uint32_t src = R32(n + 0x4C);
-        if (!src || kernel::G<uint8_t>(src + 0xDB) != kProjClass || R32(src + 0xBC) == src + 0x100) continue;
-        uint32_t data = R32(src + 0xBC);
-        if (data && nf::LanPuppet(R32(data + 0x24))) W32(n + 8, 0);
+    if (g_on) {
+        // a round from a puppet (another copy's shot, replayed for its tracer) does nothing: its copy sends the hits
+        for (uint32_t n = R32(obj + kHitList), guard = 0; n && guard < 64; n = R32(n + 4), guard++) {
+            uint32_t src = R32(n + 0x4C);
+            if (!src || kernel::G<uint8_t>(src + 0xDB) != kProjClass || R32(src + 0xBC) == src + 0x100) continue;
+            uint32_t data = R32(src + 0xBC);
+            if (data && nf::LanPuppet(R32(data + 0x24))) W32(n + 8, 0);
+        }
     }
-    Inject(ctx, obj);
+    Inject(ctx, obj);  // (also the pause screen's SUICIDE in a match with bots or split screen: nf::Suicide)
 }
 
 // ---- everything unlocked in network play: the game's own "all unlocked" byte (0x25D79E: a locked entry can be chosen,

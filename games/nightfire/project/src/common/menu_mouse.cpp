@@ -40,6 +40,20 @@ void Press(input::Pad& p, int c) {
     if (c < input::kA) p.buttons |= uint16_t(1u << c);
     else p.analog[c - input::kA] = 255;
 }
+
+// In a network match the world runs on behind the pause menu (src/game/lan_play.cpp), so what steers the menu must not
+// also steer Bond: the stick becomes the d-pad (the menus step the same either way) and the sticks, triggers and
+// buttons that only mean something on foot are let go. A, B, Start and the d-pad stay for the menu.
+void PauseHold(input::Pad& p) {
+    constexpr int kDead = 16000;
+    if (p.ly > kDead) p.buttons |= uint16_t(1u << input::kUp);
+    if (p.ly < -kDead) p.buttons |= uint16_t(1u << input::kDown);
+    if (p.lx < -kDead) p.buttons |= uint16_t(1u << input::kLeft);
+    if (p.lx > kDead) p.buttons |= uint16_t(1u << input::kRight);
+    p.lx = p.ly = p.rx = p.ry = 0;
+    p.buttons = uint16_t(p.buttons & ~((1u << input::kLThumb) | (1u << input::kRThumb)));
+    for (int c : {input::kX, input::kY, input::kBlack, input::kWhite, input::kLT, input::kRT}) p.analog[c - input::kA] = 0;
+}
 }  // namespace
 
 // the pointer's picture: an arrow in the menus' selection orange, a dark outline, premultiplied BGRA
@@ -393,6 +407,14 @@ void MenuMouse(int port, input::Pad& p) {
         if (held & 1) Press(p, input::kRT);
         if (held & 2) Press(p, input::kLT);
         if (KeyHeld('R')) Press(p, gun == 0 ? input::kX : input::kA);
+    }
+    // the pause menu of a network match (and the settings it opens): Bond keeps still while it is up
+    if (!kDriving) {
+        static bool in_pause = false;
+        const uint32_t page = FrontPage();
+        if (!menu || page == 0x40000002) in_pause = false;
+        else if (page == 0x4000004B) in_pause = true;
+        if (in_pause && NetOn()) PauseHold(p);
     }
     // the arrows in the menus as a PC's keys repeat: a press steps once, and only a key held past kRepeat steps on.
     // The game repeats a held d-pad after about a quarter of a second, which an ordinary key press outlasts (the
